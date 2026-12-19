@@ -6,12 +6,19 @@ import type { AppConfig } from '../config';
 /**
  * Short-lived rendered PDF artifacts for the HTTP transport.
  *
- * The upstream `POST /api/v1/render` returns a PDF body directly. MCP tool
- * results are JSON/text oriented, and many harnesses cannot use embedded binary
- * resources, so the HTTP server stores the PDF under a random id and returns a
- * short-lived HMAC-signed download URL. Files live on local disk (default
- * `os.tmpdir()/pdfpost-mcp-artifacts`); use a shared directory when running
- * more than one replica.
+ * The upstream `POST /api/v1/render` currently returns a PDF body directly and
+ * does not provide a download URL. MCP tool results are JSON/text oriented, and
+ * many harnesses cannot use embedded binary resources, so the MCP server stores
+ * the PDF under a random id and returns a short-lived HMAC-signed download URL.
+ *
+ * TODO(open-api): this is an interim compatibility layer. When the Open API
+ * adds the planned `stream | artifact` output mode (see
+ * architecture/apis/open_api.md §9) and `POST /api/v1/render` can return an
+ * upstream R2 `downloadUrl`, switch `render_pdf` to that URL and remove this
+ * store, `/api/artifacts`, and the `PDFPOST_MCP_ARTIFACT_*` configuration.
+ *
+ * Files live on local disk (default `os.tmpdir()/pdfpost-mcp-artifacts`); use a
+ * shared directory when running more than one replica.
  */
 
 const ARTIFACT_ID_PATTERN = /^[a-f0-9]{32}$/;

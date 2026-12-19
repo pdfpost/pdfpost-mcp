@@ -19,8 +19,9 @@
 - **来源正确归因**：每个上游请求自动附带 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`，PDFPost 审计/统计会将其归为 `agent` 来源（符合 `api_key.md` §4.2）。
 - **严格草稿写边界**：与 Open API 完全一致——只允许创建模板草稿、创建/更新草稿版本；**不存在**发布、启用、停用、删除、复制、路由元数据修改等控制台能力。渲染与投递要求目标模板已启用且存在已发布版本。
 - **无状态 Streamable HTTP**：`POST /api/mcp`（别名 `/mcp`），JSON 响应，无会话、无 SSE（`GET`/`DELETE` 返回 `405`）；可水平扩展。
-- **PDF 产物**：`render_pdf` 将 PDF 暂存在 MCP 服务端 artifact 目录，返回带 TTL 的 HMAC 签名下载 URL 与 MCP `resource_link`；批量渲染/投递的 ZIP 由 PDFPost R2 提供短时下载链接。
+- **PDF 产物**：`render_pdf` 将 PDF 暂存在 MCP 服务端 artifact 目录，返回带 TTL 的 HMAC 签名下载 URL 与 MCP `resource_link`；批量渲染/投递的 ZIP 由 PDFPost R2 提供短时下载链接。**说明**：Open API 当前 `POST /api/v1/render` 仅支持 stream 二进制返回；规划中的 `stream | artifact` 输出模式参数见 [open_api.md §9](../architecture/apis/open_api.md)。当前 MCP 侧 artifact 层是该能力落地前的**过渡兼容实现**，上游支持 `output: "artifact"` 后改为透传上游 `downloadUrl` 并移除本层（见 §11）。
 - **不做什么**：不提供 OAuth、不提供 stdio/桌面本地模式、不代管控制台发布流程、不在服务端保存 API Key、不做跨实例会话/产物共享（多副本需共享 artifact 卷与统一签名密钥）。
+- **上游 TODO 对齐**：`stream | artifact` 参数、artifact 响应字段、TTL、幂等与错误语义待 `pdfpost-api` 按 [open_api.md §9](../architecture/apis/open_api.md) 落地；MCP 侧 artifact 层是过渡方案，不是最终契约。
 
 > 当前实现按“**只保留托管服务**”收敛：仓库是服务端部署仓库，不再构建或发布用户本地 `pdfpost-mcp`/`npx` CLI；如需调整产品形态，请先更新本节与架构文档。
 
@@ -133,12 +134,14 @@ Accept: application/json, text/event-stream
 
 ### 4.1 同步单条：`render_pdf`
 
-上游返回二进制 PDF；MCP Tool 结果以文本/JSON 为主，因此托管服务端会：
+上游 `POST /api/v1/render` 当前只返回 `application/pdf` 二进制流（无下载 URL、不落成品 R2）；MCP Tool 结果以文本/JSON 为主，因此托管服务端会在 **Open API 的 `output: "artifact"` 模式落地前**，临时执行以下 artifact 交付：
 
 1. 把 PDF 写入 `PDFPOST_MCP_ARTIFACT_DIR`（默认 `os.tmpdir()/pdfpost-mcp-artifacts`），随机 32 位 hex id + HMAC-SHA256 签名令牌；
 2. 返回 `structuredContent.downloadUrl`（默认 10 分钟有效，`PDFPOST_MCP_ARTIFACT_TTL_SECONDS`）、`downloadUrlExpiresAt`、`filename`、`pageCount`、`renderMs`、`billedPdf`、`requestId` 等；
 3. 同时附带 MCP `resource_link` 内容块；
 4. `GET /api/artifacts/{id}?token=...` 校验 id、HMAC 与过期时间后返回 PDF（`Content-Disposition: attachment`、`nosniff`、CSP sandbox、`Cache-Control: private, no-store`）；`HEAD` 可用于检查可用性。
+
+> **过渡说明**：上述 `/api/artifacts`、`PDFPOST_MCP_ARTIFACT_DIR`、`PDFPOST_MCP_ARTIFACT_TTL_SECONDS`、`PDFPOST_MCP_ARTIFACT_SECRET`、`PDFPOST_MCP_PUBLIC_URL` 仅服务于 MCP 过渡 artifact 层。待 Open API 增加 `stream | artifact` 参数并支持 `POST /api/v1/render` 的 `artifact` 模式后，`render_pdf` 将直接透传上游 R2 `downloadUrl`，以上配置与路由随之移除（见 [open_api.md §9](../architecture/apis/open_api.md)）。
 
 > **下载 URL 是短期能力凭证**（bearer-like），无需 API Key 即可下载，请勿写入公开日志或转发给无关人员。服务端不保存 API Key。
 
@@ -224,7 +227,7 @@ Accept: application/json, text/event-stream
 | `PDFPOST_MCP_PUBLIC_URL` | 从请求推导 | 生成 `downloadUrl` 的外网基址；反向代理/自定义域名/多级代理时**强烈建议显式配置** |
 | `PDFPOST_MCP_ARTIFACT_DIR` | `os.tmpdir()/pdfpost-mcp-artifacts` | PDF 产物目录；多副本部署需共享卷 |
 | `PDFPOST_MCP_ARTIFACT_TTL_SECONDS` | `600` | 下载链接有效期（60–86400 秒） |
-| `PDFPOST_MCP_ARTIFACT_SECRET` | 进程内随机生成 | 产物 URL 的 HMAC 密钥；**多副本/重启后仍需访问旧链接时必须显式配置相同值** |
+| `PDFPOST_MCP_ARTIFACT_SECRET` | 进程内随机生成 | 产物 URL 的 HMAC 密钥；**多副本/重启后仍需访问旧链接时必须显式配置相同值**（过渡期配置，上游 artifact 模式落地后移除） |
 | `PDFPOST_MCP_CORS_ORIGINS` | 空 | 允许的浏览器 Origin，逗号分隔；空=拒绝带 `Origin` 的浏览器请求；`*` 允许全部 |
 | `PDFPOST_MCP_MAX_BODY_BYTES` | `37748736`（36 MiB） | MCP 请求体上限（1024–64 MiB）；批量渲染载荷上限 32 MiB |
 | `NEXT_TELEMETRY_DISABLED` | — | 建议生产设为 `1` |
@@ -360,8 +363,9 @@ docker run --rm -p 3001:3001 \
 - **只支持 Streamable HTTP（仅 POST、JSON 响应）**：无 SSE、无 stdio、无本地 npm 客户端；仅支持本地 stdio 的旧客户端无法直接接入。
 - **无 OAuth**：唯一鉴权是 PDFPost API Key；没有浏览器授权、动态客户端注册或 token 刷新流程。
 - **API Key 经过托管服务**：这是托管形态的信任边界；需在隐私/安全条款与官网上向用户说明 Key 仅在内存中转发、不持久化。
-- **artifact 本地存储**：非共享卷多副本或 serverless 环境下，下载 URL 可能落到无文件的实例；生产建议共享卷或粘性路由。
-- **`PDFPOST_MCP_ARTIFACT_SECRET` 未配置时**为进程内随机值：重启后旧链接失效（TTL 内也一样），多副本必须显式配置。
+- **上游 artifact 模式待实现（TODO）**：`POST /api/v1/render` 目前仅支持 `stream` 二进制直出；MCP 侧的 artifact 存储/签名 URL 是过渡实现。待 [open_api.md §9](../architecture/apis/open_api.md) 的 `stream | artifact` 参数与 `output: "artifact"` 契约落地后，MCP 改为透传上游 `downloadUrl` 并删除 `PDFPOST_MCP_ARTIFACT_*`、`PDFPOST_MCP_PUBLIC_URL`、`/api/artifacts` 与 `artifact-store.ts`。
+- **artifact 本地存储（过渡期）**：非共享卷多副本或 serverless 环境下，下载 URL 可能落到无文件的实例；生产建议共享卷或粘性路由。
+- **`PDFPOST_MCP_ARTIFACT_SECRET` 未配置时（过渡期）**为进程内随机值：重启后旧链接失效（TTL 内也一样），多副本必须显式配置。
 - **批量任务下载**：批量 ZIP 由 PDFPost R2 提供（15 分钟预签名、24 小时成品），MCP 不转存。
 - **工具输出无 `outputSchema`**：为保持与上游 DTO 演进兼容，仅返回 `structuredContent`；如后续需要严格输出契约，可按工具补充并锁定版本。
 - **上游契约漂移**：本仓库的请求字段与 `pdfpost-api` 当前实现对齐；上游新增字段/端点时需同步更新工具与测试。

@@ -12,7 +12,7 @@
 - **极薄外部适配层**：只通过 `PDFPOST_API_BASE_URL` + API Key（`ppk_*`）访问 `/api/v1/*`；不连接数据库、不读内部表、不调用控制台 Cookie 接口、不耦合 `pdfpost-api` 代码。
 - **HTTP 无状态**：每个 POST 创建独立的 `McpServer` + `WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`；API Key 来自请求头 `Authorization: Bearer ppk_...`（或回退 `X-PDFPost-API-Key`），逐请求转发上游；不持久化、不记录、无 Cookie/OAuth。`request.signal`（客户端断开）与每次调用的 `extra.signal` 都会中止在途上游请求。
 - **来源归因**：`PdfpostApiClient` 固定发送 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`；上游归类为 `agent`。
-- **产物交付（仅托管）**：`render_pdf` 将 PDF 存入 `PDFPOST_MCP_ARTIFACT_DIR`，返回 HMAC 签名、带 TTL 的 `/api/artifacts/{id}?token=...` 下载链接与 MCP `resource_link`；可选 `includePdfBase64`。**没有 `savePath`、没有 stdio 落盘、没有本地文件模式。**
+- **产物交付（仅托管，过渡期 artifact 层）**：`render_pdf` 将 PDF 存入 `PDFPOST_MCP_ARTIFACT_DIR`，返回 HMAC 签名、带 TTL 的 `/api/artifacts/{id}?token=...` 下载链接与 MCP `resource_link`；可选 `includePdfBase64`。**没有 `savePath`、没有 stdio 落盘、没有本地文件模式。** 该层是 Open API `stream | artifact` TODO 落地前的过渡兼容实现，见 [../architecture/apis/open_api.md §9](../architecture/apis/open_api.md)；上游支持 `output: "artifact"` 后改为透传 `downloadUrl` 并移除本层。
 - **核心不依赖 Next.js**：`src/lib/mcp/**` 可在其他 Node 框架或独立进程中复用；`src/app/**` 仅做路由/HTTP 适配。不要在这层引入业务规则或内部 API。
 - **信任边界**：托管模式下用户的 API Key 会经过本服务（TLS、仅内存转发、不记录）；任何改动不得把 Key 写入磁盘、日志、URL 或缓存；隐私/安全条款需说明这一点。
 
@@ -49,12 +49,13 @@
 5. **错误要可自纠**：预期错误返回 `isError: true` + 结构化 JSON（保留上游 `error`/`requiredScope`/`retryAfterSecs` 等并补 `httpStatus`、`hint`；`result.ts` 对常见领域码给可执行 hint，未知码回退通用提示），不要抛 JSON-RPC 异常导致会话不可用。
 6. **HTTP 无状态/无 SSE**：`GET`/`DELETE` 返回 405；不要引入会话内存；如未来支持 SSE，需重新评估 DSH/Claude/Codex 兼容性与 artifact 生命周期。**不提供 stdio 入口。**
 7. **CORS 默认拒绝**：只有配置 `PDFPOST_MCP_CORS_ORIGINS` 的浏览器 Origin 才放行；CLI/harness 不带 Origin，不受影响。不要默认 `*`。
-8. **artifact 安全**：id 必须匹配 `^[a-f0-9]{32}$`；token 必须 `expires.sig` 且 HMAC 恒定时间比较；文件路径只能由 id 派生，禁止用户路径；下载响应必须 `attachment` + `nosniff` + CSP sandbox + `no-store`；文件权限 `0600`。`PDFPOST_MCP_ARTIFACT_SECRET` 必须进程内稳定（`getConfig()` 缓存）；多副本必须显式配置相同值并使用共享目录。
-9. **只允许托管产物交付**：`render_pdf` 必须生成 artifact URL 与 `resource_link`；不新增本地文件写入/`savePath`/stdio 落盘逻辑；`includePdfBase64` 仅按需附加，不能默认开启（大 PDF 会炸上下文）。调用计费渲染**之前**完成 `preflightRenderOutput`，避免先扣配额再失败。
+8. **artifact 安全（过渡期）**：id 必须匹配 `^[a-f0-9]{32}$`；token 必须 `expires.sig` 且 HMAC 恒定时间比较；文件路径只能由 id 派生，禁止用户路径；下载响应必须 `attachment` + `nosniff` + CSP sandbox + `no-store`；文件权限 `0600`。`PDFPOST_MCP_ARTIFACT_SECRET` 必须进程内稳定（`getConfig()` 缓存）；多副本必须显式配置相同值并使用共享目录。
+9. **只允许托管产物交付（过渡期）**：`render_pdf` 必须生成 artifact URL 与 `resource_link`；不新增本地文件写入/`savePath`/stdio 落盘逻辑；`includePdfBase64` 仅按需附加，不能默认开启（大 PDF 会炸上下文）。调用计费渲染**之前**完成 `preflightRenderOutput`，避免先扣配额再失败。上游引入 `output: "artifact"` 后，改为透传上游 `downloadUrl`，不保留 MCP 自建 URL。
 10. **全量替换语义**：`update_pdf_template_draft` 的 `computed` 省略/传 `null` 会清空 computed 公式，`schemaVersion` 省略按 `2`，`sampleData`/`changelog` 省略时保留；`update_email_template_draft` 的 `attachments`/`sampleData`/`changelog` 省略时分别清空为 `[]`/`{}`/`""`。工具描述、schema description 与 README 必须保持这一事实；不要误写为“省略保留”。新增/修改字段前先核对 `pdfpost-api/src/**/versions.rs`。
 11. **上游字段以 `pdfpost-api` 实际 serde 为准**：字段均为 camelCase；`SaveDraftVersionRequest.layout/variables` 必填；`SaveEmailDraftRequest.subject/bodyFormat/bodyContent/variables` 必填；`filenameRule` 硬上限 240 字符（`render_pdf_batch` 与附件槽均已对齐）；`pdfVersionId`（附件槽）不是 `versionId`；直写 `layout` 时 `sourceVersionId` 仍会被校验并记录为血缘。修改工具前先核对 `pdfpost-api/src/**/data_plane.rs`、`versions.rs`、`pdf_render.rs` 与 `schema_merger.rs`。
 12. **Node 版本**：要求 ≥20.9（Next 16 与 Web Standard APIs）；Docker 使用 Node 22。
 13. **不发布本地客户端包**：当前仓库是服务端部署仓库（`private: true`）；不要再添加 `bin`/`tsup`/stdio 打包或 `npx` 使用说明。对外只暴露远程 `POST /api/mcp`。
+14. **上游 TODO 对齐**：`stream | artifact` 参数、artifact 响应字段、TTL、幂等与错误语义尚待 `pdfpost-api` 按 [../architecture/apis/open_api.md §9](../architecture/apis/open_api.md) 落地；过渡期内 MCP artifact 层可继续维护，但新增功能需同时考虑未来切换为上游 `downloadUrl` 透传，避免把 MCP 自建 URL 固化为对外契约。
 
 ---
 
