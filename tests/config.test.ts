@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_API_BASE_URL,
@@ -52,7 +51,6 @@ describe('loadConfig', () => {
     expect(config.upstreamTimeoutMs).toBe(DEFAULT_UPSTREAM_TIMEOUT_MS);
     expect(config.artifactTtlSeconds).toBe(DEFAULT_ARTIFACT_TTL_SECONDS);
     expect(config.maxBodyBytes).toBe(DEFAULT_MAX_BODY_BYTES);
-    expect(config.allowServerSave).toBe(false);
     expect(config.corsOrigins).toEqual([]);
     expect(config.artifactSecretIsEphemeral).toBe(true);
     expect(config.artifactSecret).toMatch(/^[a-f0-9]{64}$/);
@@ -67,8 +65,6 @@ describe('loadConfig', () => {
       PDFPOST_MCP_ARTIFACT_DIR: '/tmp/a',
       PDFPOST_MCP_ARTIFACT_TTL_SECONDS: '120',
       PDFPOST_MCP_ARTIFACT_SECRET: 'secret-value',
-      PDFPOST_MCP_OUTPUT_DIR: './out',
-      PDFPOST_MCP_ALLOW_LOCAL_SAVE: '1',
       PDFPOST_MCP_CORS_ORIGINS: 'https://allowed.example, http://localhost:3000',
       PDFPOST_MCP_MAX_BODY_BYTES: '1000000',
     });
@@ -79,8 +75,6 @@ describe('loadConfig', () => {
     expect(config.artifactTtlSeconds).toBe(120);
     expect(config.artifactSecret).toBe('secret-value');
     expect(config.artifactSecretIsEphemeral).toBe(false);
-    expect(config.outputDir).toBe(path.resolve('./out'));
-    expect(config.allowServerSave).toBe(true);
     expect(config.corsOrigins).toEqual(['https://allowed.example', 'http://localhost:3000']);
     expect(config.maxBodyBytes).toBe(1000000);
   });

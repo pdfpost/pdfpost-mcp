@@ -117,7 +117,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Render PDF (synchronous)',
       description:
-        'Synchronously render one PDF from an enabled PDF template with a published active version (`render`; consumes 1 PDF quota). data must be a single object matching the template inputSchema; run validate_render first. The PDF is delivered as a short-lived signed downloadUrl on the HTTP server (plus a resource_link), or saved to a local file in stdio mode (savePath or the output directory). Optional idempotencyKey (24h) makes retries safe. Returns metadata incl. pageCount, renderMs, billedPdf, requestId.',
+        'Synchronously render one PDF from an enabled PDF template with a published active version (`render`; consumes 1 PDF quota). data must be a single object matching the template inputSchema; run validate_render first. The MCP server stores the PDF briefly and returns a short-lived signed downloadUrl (plus a resource_link); fetch it before it expires. Optional idempotencyKey (24h) makes retries safe. Returns metadata incl. pageCount, renderMs, billedPdf, requestId.',
       inputSchema: z
         .object({
           templateId: templateIdSchema,
@@ -132,14 +132,6 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
             .optional()
             .describe('Optional output filename (without path); defaults to the template-derived name.'),
           idempotencyKey: idempotencyKeySchema.optional(),
-          savePath: z
-            .string()
-            .min(1)
-            .max(1024)
-            .optional()
-            .describe(
-              'Optional local PDF path. In stdio mode relative paths resolve under the output directory (absolute paths are allowed). In HTTP mode it is rejected unless the server operator enables PDFPOST_MCP_ALLOW_LOCAL_SAVE=1, and it must resolve to a file inside the configured output directory.',
-            ),
           includePdfBase64: z
             .boolean()
             .optional()
@@ -150,7 +142,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
     },
     async (args, extra) =>
       runTool('render_pdf', async () => {
-        await preflightRenderOutput(ctx, args.savePath);
+        await preflightRenderOutput(ctx);
         const res = await ctx.api.requestPdf('/render', {
           body: {
             templateId: args.templateId,
@@ -165,7 +157,6 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
         return deliverRenderedPdf(ctx, res, {
           templateId: args.templateId,
           requestedVersionId: args.versionId,
-          savePath: args.savePath,
           includePdfBase64: args.includePdfBase64,
         });
       }),

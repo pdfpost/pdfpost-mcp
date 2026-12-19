@@ -63,7 +63,7 @@ interface ErrorHintContext {
 function errorHint({ code, status, body }: ErrorHintContext): string | undefined {
   switch (code) {
     case 'unauthorized':
-      return 'Send a PDFPost API key as `Authorization: Bearer ppk_...` (HTTP) or set PDFPOST_API_KEY (stdio).';
+      return 'Send a PDFPost API key as `Authorization: Bearer ppk_...` on the MCP request.';
     case 'invalid_api_key':
       return 'The API key is unknown. Check that it belongs to this PDFPost deployment and has not been deleted.';
     case 'api_key_revoked':

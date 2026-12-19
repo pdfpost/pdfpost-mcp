@@ -2,27 +2,17 @@
   "name": "@pdfpost/mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "PDFPost MCP server for AI harness clients — Streamable HTTP on Next.js plus a stdio entrypoint.",
+  "description": "Hosted PDFPost MCP server for AI harness clients — Streamable HTTP on Next.js.",
   "type": "module",
-  "bin": {
-    "pdfpost-mcp": "dist/stdio.js"
-  },
-  "files": [
-    "dist",
-    "docs",
-    "README.md"
-  ],
   "scripts": {
     "dev": "next dev -p 3001",
-    "build": "npm run build:stdio && next build",
-    "build:stdio": "tsup src/stdio.ts --format esm --platform node --target node20 --out-dir dist --clean && chmod +x dist/stdio.js",
+    "build": "next build",
     "start": "next start -p 3001",
     "start:standalone": "node .next/standalone/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm run build && node scripts/e2e-http.mjs",
-    "prepack": "npm run build:stdio"
+    "test:e2e": "npm run build && node scripts/e2e-http.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
@@ -35,7 +25,6 @@
     "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.2.2",
-    "tsup": "9.0.0",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },

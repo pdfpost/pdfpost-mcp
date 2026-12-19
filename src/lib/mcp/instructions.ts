@@ -16,12 +16,12 @@ Hard boundaries (Open API)
 - Scope map: workspace:read -> get_workspace; workspace:overview -> get_overview; templates:read -> template reads/get/preview + validate; templates:write -> template drafts; render -> validate/render/batch-token/jobs(batch_render); email -> deliver*/jobs(delivery); logs:read -> template logs.
 
 PDF delivery and costing
-- render_pdf is synchronous and consumes 1 PDF quota per document. On the HTTP server it returns a short-lived signed downloadUrl (also a resource_link); use it before it expires. In stdio mode it saves the PDF locally (savePath, or a unique file under PDFPOST_MCP_OUTPUT_DIR) and returns savedTo. Pass includePdfBase64=true only if the client supports MCP embedded resources.
+- render_pdf is synchronous and consumes 1 PDF quota per document. It stores the PDF briefly on the MCP server and returns a short-lived signed downloadUrl (also a resource_link); fetch it before it expires. Pass includePdfBase64=true only if the client supports MCP embedded resources.
 - render_pdf_batch and deliver_* return 202 + jobId. Poll get_job until terminal status; completed batch renders expose a short-lived ZIP downloadUrl.
 - For retried billed calls, pass an idempotencyKey and reuse the exact same key and payload (24h replay where supported). validate_render and previews consume no PDF quota; previews are limited to 30/hour/workspace.
 - Limits: plan rate limit per workspace (429 carries retryAfterSecs), logs <= 100 rows clipped to plan retention, versions <= 25, attachments <= 10, recipients cc <= 10, batch size plan-dependent, member write/admin limits apply to console only.
 
 Errors and data handling
 - Tool failures return isError=true with structured JSON: error, message, httpStatus, optional requestId, requiredScope, retryAfterSecs, rateLimit, and a hint when one is available. Read the hint, fix the payload or scope, and only retry after honoring retryAfterSecs.
-- Never ask the user to paste an API key into the conversation; keys are configured in MCP client headers (HTTP) or PDFPOST_API_KEY (stdio).
+- Never ask the user to paste an API key into the conversation; the hosted MCP endpoint authenticates each request with 'Authorization: Bearer ppk_...' (configured in MCP client headers). There is no OAuth flow.
 - Only send the data required for rendering/delivery. Template layouts and sampleData can be large; fetch only what you need and do not echo secrets or unnecessary PII.`;

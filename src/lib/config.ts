@@ -24,10 +24,6 @@ export interface AppConfig {
   artifactSecret: string;
   /** True when `artifactSecret` was generated for this process (not configured). */
   artifactSecretIsEphemeral: boolean;
-  /** Directory used by stdio mode when saving rendered PDFs without an explicit `savePath`. */
-  outputDir: string;
-  /** Whether HTTP-mode callers may pass `savePath` and write files on this server. */
-  allowServerSave: boolean;
   /** Browser origins allowed to call the HTTP MCP endpoint. Empty means browser calls are rejected. */
   corsOrigins: string[];
   /** Maximum MCP request body size accepted by the HTTP transport. */
@@ -120,7 +116,6 @@ function parseCorsOrigins(raw: string | undefined): string[] {
 export function loadConfig(env: EnvLike = process.env): AppConfig {
   const explicitSecret = env.PDFPOST_MCP_ARTIFACT_SECRET?.trim();
   const artifactDirRaw = env.PDFPOST_MCP_ARTIFACT_DIR?.trim();
-  const outputDirRaw = env.PDFPOST_MCP_OUTPUT_DIR?.trim();
 
   return {
     apiBaseUrl: normalizeApiBaseUrl(env.PDFPOST_API_BASE_URL),
@@ -142,8 +137,6 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
     ),
     artifactSecret: explicitSecret || randomBytes(32).toString('hex'),
     artifactSecretIsEphemeral: !explicitSecret,
-    outputDir: outputDirRaw ? path.resolve(outputDirRaw) : path.resolve(process.cwd(), 'pdfpost-mcp-output'),
-    allowServerSave: env.PDFPOST_MCP_ALLOW_LOCAL_SAVE === '1',
     corsOrigins: parseCorsOrigins(env.PDFPOST_MCP_CORS_ORIGINS),
     maxBodyBytes: parseIntegerEnv(env, 'PDFPOST_MCP_MAX_BODY_BYTES', DEFAULT_MAX_BODY_BYTES, 1024, 64 * 1024 * 1024),
   };
@@ -163,8 +156,6 @@ function envFingerprint(env: EnvLike): string {
     env.PDFPOST_MCP_ARTIFACT_DIR,
     env.PDFPOST_MCP_ARTIFACT_TTL_SECONDS,
     env.PDFPOST_MCP_ARTIFACT_SECRET,
-    env.PDFPOST_MCP_OUTPUT_DIR,
-    env.PDFPOST_MCP_ALLOW_LOCAL_SAVE,
     env.PDFPOST_MCP_CORS_ORIGINS,
     env.PDFPOST_MCP_MAX_BODY_BYTES,
   ].join('\u0000');

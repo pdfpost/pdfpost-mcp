@@ -1,16 +1,15 @@
 #!/usr/bin/env node
-// E2E smoke test: mock PDFPost upstream + built Next standalone HTTP MCP + built stdio entrypoint. Run from pdfpost-mcp after `npm run build`: `node scripts/e2e-http.mjs`.
+// E2E smoke test: mock PDFPost upstream + built Next standalone HTTP MCP server. Run from pdfpost-mcp after `npm run build`: `node scripts/e2e-http.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KEY = `ppk_${'A'.repeat(43)}`, ORIGIN = 'https://allowed.example', WS = 'ws_e2e_123', TPL = 'tpl_pdf_1', VER = 'V1';
@@ -22,12 +21,11 @@ const calls = []; // every request the mock upstream receives
 let baseUrl = '', mock = null, nextChild = null, nextLogs = '', tmp = '';
 let slowAborted = false, slowStarted = false, markSlowStarted;
 const slowStartedPromise = new Promise((r) => { markSlowStarted = r; });
-let httpClient = null, stdioClient = null, stdioTransport = null, stdioStderr = '';
+let httpClient = null;
 const pass = (msg) => console.log(`PASS ${msg}`);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const dead = (c) => !c || c.exitCode !== null || c.signalCode !== null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } };
 const env = (extra) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !k.startsWith('PDFPOST_') && k !== 'PORT' && k !== 'HOSTNAME')), ...extra });
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 async function stopChild(c) { if (dead(c)) return;
@@ -104,15 +102,6 @@ async function waitForHealth(url, timeoutMs) {
   }
   throw new Error(`Next server not ready in ${timeoutMs}ms: ${last?.message}\n${nextLogs}`);
 }
-function runNode(args, envVars) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env: envVars, stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = ''; child.stderr.on('data', (d) => { stderr += d; });
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`child timed out: node ${args.join(' ')}`)); }, 15000);
-    child.once('error', (e) => { clearTimeout(timer); reject(e); });
-    child.once('close', (code) => { clearTimeout(timer); resolve({ code, stderr }); });
-  });
-}
 function assertTools(tools, label) {
   assert.equal(tools.length, 26, `${label}: expected 26 tools, got ${tools.length}`); assert.equal(new Set(tools.map((t) => t.name)).size, 26, `${label}: tool names must be unique`);
   for (const name of REQUIRED) assert.ok(tools.some((t) => t.name === name), `${label}: missing tool ${name}`);
@@ -127,8 +116,8 @@ function assertUpstream() {
   pass(`upstream headers: ${calls.length} requests carry Bearer key, X-PDFPost-Source: mcp, User-Agent PDFPost-MCP/*`);
 }
 async function cleanup() {
-  for (const c of [stdioClient, httpClient, stdioTransport].filter(Boolean)) { try { await c.close(); } catch {} }
-  stdioClient = httpClient = stdioTransport = null;
+  if (httpClient) { try { await httpClient.close(); } catch {} }
+  httpClient = null;
   await stopChild(nextChild); nextChild = null;
   if (mock) { mock.closeAllConnections?.(); await new Promise((r) => mock.close(r)); mock = null; }
   if (tmp) { await rm(tmp, { recursive: true, force: true }); tmp = ''; }
@@ -138,7 +127,7 @@ async function main() {
   const mockPort = await startMock(), upstream = `http://127.0.0.1:${mockPort}/api/v1`;
   pass(`mock upstream listening on 127.0.0.1:${mockPort}`);
   const port = await freePort(); baseUrl = `http://127.0.0.1:${port}`;
-  const artifactDir = path.join(tmp, 'artifacts'), outputDir = path.join(tmp, 'stdio-output');
+  const artifactDir = path.join(tmp, 'artifacts');
   nextChild = spawn(process.execPath, [path.join(ROOT, '.next/standalone/server.js')], {
     cwd: ROOT,
     env: env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_ARTIFACT_DIR: artifactDir, PDFPOST_MCP_PUBLIC_URL: baseUrl, PDFPOST_MCP_ARTIFACT_SECRET: randomBytes(32).toString('hex'), PDFPOST_MCP_CORS_ORIGINS: ORIGIN, HOSTNAME: '127.0.0.1', PORT: String(port), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' }),
@@ -240,37 +229,12 @@ async function main() {
   assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');
   pass('MCP HTTP: render_pdf_batch + deliver_email -> 202 job responses');
   assertUpstream();
-  const stdioPath = path.join(ROOT, 'dist/stdio.js');
-  stdioTransport = new StdioClientTransport({ command: process.execPath, args: [stdioPath], cwd: ROOT, env: env({ PDFPOST_API_KEY: KEY, PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_OUTPUT_DIR: outputDir }), stderr: 'pipe' });
-  stdioTransport.stderr?.on('data', (d) => { stdioStderr += d; });
-  stdioClient = new Client({ name: 'pdfpost-e2e-stdio', version: '1.0.0' });
-  await stdioClient.connect(stdioTransport);
-  const stdioPid = stdioTransport.pid;
-  const scall = async (name, args = {}) => { const res = await stdioClient.callTool({ name, arguments: args }); assert.notEqual(res.isError, true, `${name} returned isError`); return res; };
-  assertTools((await stdioClient.listTools()).tools, 'stdio');
-  const sw = (await scall('get_workspace')).structuredContent;
-  assert.equal(sw.workspace.id, WS, 'stdio workspace.id');
-  const sr = await scall('render_pdf', { templateId: TPL, data });
-  const savedTo = sr.structuredContent.savedTo;
-  assert.equal(typeof savedTo, 'string', 'stdio render_pdf must return savedTo'); assert.ok(savedTo.startsWith(outputDir), `savedTo ${savedTo} must be under PDFPOST_MCP_OUTPUT_DIR`);
-  assert.deepEqual(await readFile(savedTo), PDF, 'stdio saved PDF bytes must match upstream PDF');
-  assert.equal(sr.structuredContent.delivery, 'saved_file', 'stdio delivery mode'); assert.ok(!sr.content.some((b) => b.type === 'resource_link'), 'stdio must not emit resource_link');
-  await stdioClient.close(); stdioClient = null; stdioTransport = null;
-  for (let i = 0; i < 40 && stdioPid && alive(stdioPid); i += 1) await sleep(50);
-  assert.equal(stdioPid ? alive(stdioPid) : false, false, `stdio child pid ${stdioPid} must exit after close`);
-  pass('stdio: 26 tools, get_workspace, render_pdf savedTo + exact bytes, child exits on close');
-  const missing = await runNode([stdioPath], env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_OUTPUT_DIR: outputDir }));
-  assert.notEqual(missing.code, 0, 'missing PDFPOST_API_KEY must exit non-zero');
-  assert.match(missing.stderr, /Missing PDFPost API key/, 'missing key must explain error on stderr');
-  pass(`stdio: missing PDFPOST_API_KEY exits non-zero (code=${missing.code}) with stderr message`);
-  assertUpstream();
 }
 let exitCode = 0; try { await main(); pass('ALL E2E ASSERTIONS PASSED'); } catch (e) {
   exitCode = 1; process.exitCode = 1;
   console.error(`FAIL ${e instanceof Error ? e.message : String(e)}`);
   if (e instanceof Error && e.stack) console.error(e.stack);
   if (nextLogs.trim()) console.error(`--- Next server logs ---\n${nextLogs.trim()}`);
-  if (stdioStderr.trim()) console.error(`--- stdio stderr ---\n${stdioStderr.trim()}`);
 } finally {
   try { await cleanup(); } catch (e) { exitCode = 1; process.exitCode = 1; console.error(`FAIL cleanup: ${e?.message ?? e}`); }
 }

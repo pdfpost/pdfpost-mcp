@@ -9,7 +9,7 @@ export async function GET(): Promise<Response> {
     JSON.stringify({
       service: 'pdfpost-mcp',
       version: VERSION,
-      description: 'PDFPost MCP server for AI harness clients (Streamable HTTP + stdio).',
+      description: 'Hosted PDFPost MCP server for AI harness clients (Streamable HTTP).',
       mcp: {
         endpoint: '/api/mcp',
         alias: '/mcp',

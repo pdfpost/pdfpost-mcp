@@ -14,7 +14,7 @@ export function validateApiKey(raw: string | null | undefined): ApiKeyValidation
     return {
       ok: false,
       message:
-        'Missing PDFPost API key. Send `Authorization: Bearer ppk_...` (HTTP) or set PDFPOST_API_KEY (stdio).',
+        'Missing PDFPost API key. Send `Authorization: Bearer ppk_...` in the MCP request.',
     };
   }
   if (!API_KEY_PATTERN.test(key)) {

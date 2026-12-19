@@ -66,7 +66,6 @@ export async function POST(request: Request): Promise<Response> {
 
   const publicUrl = resolvePublicUrl(request, config);
   const ctx = createToolContext({
-    mode: 'http',
     apiKey: auth.key,
     config,
     publicUrl,

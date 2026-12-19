@@ -102,7 +102,6 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       PDFPOST_API_BASE_URL: 'http://upstream.test/api/v1',
       PDFPOST_MCP_ARTIFACT_SECRET: 'test-secret-0123456789abcdef0123456789abcdef',
       PDFPOST_MCP_ARTIFACT_DIR: path.join(os.tmpdir(), 'pdfpost-mcp-test-artifacts-unused'),
-      PDFPOST_MCP_OUTPUT_DIR: path.join(os.tmpdir(), 'pdfpost-mcp-test-output-unused'),
     }),
     ...overrides,
   };

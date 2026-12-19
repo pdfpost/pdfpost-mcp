@@ -18,7 +18,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Builds both dist/stdio.js (tsup) and .next/standalone (Next.js).
+# Builds .next/standalone (Next.js server).
 RUN npm run build
 
 # run
@@ -31,17 +31,15 @@ ENV NODE_ENV=production \
     PORT=3001 \
     HOSTNAME=0.0.0.0 \
     PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \
-    PDFPOST_MCP_ARTIFACT_DIR=/tmp/pdfpost-mcp-artifacts \
-    PDFPOST_MCP_OUTPUT_DIR=/app/output
+    PDFPOST_MCP_ARTIFACT_DIR=/tmp/pdfpost-mcp-artifacts
 
 RUN groupadd --system --gid 1001 nodejs \
     && useradd --system --uid 1001 --gid nodejs nextjs \
-    && mkdir -p /tmp/pdfpost-mcp-artifacts /app/output \
-    && chown -R nextjs:nodejs /tmp/pdfpost-mcp-artifacts /app/output
+    && mkdir -p /tmp/pdfpost-mcp-artifacts \
+    && chown -R nextjs:nodejs /tmp/pdfpost-mcp-artifacts
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/dist ./dist
 
 USER nextjs
 

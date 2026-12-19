@@ -1,5 +1,3 @@
-import { mkdir, readFile, stat, symlink } from 'node:fs/promises';
-import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -75,14 +73,12 @@ async function tempDir(): Promise<string> {
 function makeCtx(
   fetchImpl: typeof fetch,
   options: {
-    mode?: 'http' | 'stdio';
     config?: Partial<AppConfig>;
     publicUrl?: string;
     signal?: AbortSignal;
   } = {},
 ): ToolContext {
   return createToolContext({
-    mode: options.mode ?? 'stdio',
     apiKey: TEST_API_KEY,
     config: testConfig(options.config),
     publicUrl: options.publicUrl,
@@ -127,10 +123,8 @@ describe('McpServer registration', () => {
       expect(byName.preview_pdf_template_version?.annotations?.readOnlyHint).toBe(false);
       expect(byName.update_pdf_template_draft?.description).toContain('omitting it or passing null clears computed');
       expect(byName.create_pdf_template_version?.description).toContain('recorded as lineage');
-      const savePathSchema = (
-        byName.render_pdf?.inputSchema.properties as Record<string, { description?: string }> | undefined
-      )?.savePath;
-      expect(savePathSchema?.description).toContain('inside the configured output directory');
+      expect(byName.render_pdf?.description).toContain('short-lived signed downloadUrl');
+      expect(byName.render_pdf?.inputSchema.properties).not.toHaveProperty('savePath');
 
       expect(client.getServerVersion()).toMatchObject({ name: 'pdfpost-mcp', title: 'PDFPost', version: '0.1.0' });
       const instructions = client.getInstructions() ?? '';
@@ -714,11 +708,21 @@ describe('tool error mapping', () => {
   });
 });
 
-describe('render_pdf output handling', () => {
-  it('stdio: saves a unique file under the output directory and returns savedTo', async () => {
-    const outputDir = await tempDir();
+describe('render_pdf hosted output handling', () => {
+  it('stores a signed artifact, returns downloadUrl + resource_link, and forwards render headers', async () => {
+    const artifactDir = await tempDir();
     const { fetchImpl, calls } = mockFetch(pdfResponse());
-    const ctx = makeCtx(fetchImpl, { mode: 'stdio', config: { outputDir } });
+    const config = testConfig({
+      artifactDir,
+      artifactTtlSeconds: 300,
+      artifactSecret: 'http-test-secret',
+    });
+    const ctx = createToolContext({
+      apiKey: TEST_API_KEY,
+      config,
+      publicUrl: 'http://127.0.0.1:3001',
+      fetchImpl,
+    });
     const { client, close } = await connect(ctx);
     try {
       const result = await callTool(client, {
@@ -740,14 +744,22 @@ describe('render_pdf output handling', () => {
         pdfBytes: PDF_BYTES.byteLength,
         billedPdf: 1,
         idempotentReplay: false,
-        delivery: 'saved_file',
+        delivery: 'download_url',
       });
-      const savedTo = String(structured.savedTo);
-      expect(path.dirname(savedTo)).toBe(outputDir);
-      expect(savedTo.endsWith('invoice-001.pdf')).toBe(true);
-      expect(new Uint8Array(await readFile(savedTo))).toEqual(PDF_BYTES);
-      expect(result.content.some((block) => block.type === 'resource_link')).toBe(false);
+      const downloadUrl = String(structured.downloadUrl);
+      expect(downloadUrl).toMatch(
+        /^http:\/\/127\.0\.0\.1:3001\/api\/artifacts\/[a-f0-9]{32}\?token=/,
+      );
+      expect(structured.savedTo).toBeUndefined();
       expect(result.content.some((block) => block.type === 'resource')).toBe(false);
+      const link = result.content.find((block) => block.type === 'resource_link');
+      expect(link).toMatchObject({ type: 'resource_link', uri: downloadUrl, mimeType: 'application/pdf' });
+
+      const parsed = new URL(downloadUrl);
+      const id = parsed.pathname.split('/').pop()!;
+      const artifact = await readArtifact(config, id, parsed.searchParams.get('token'));
+      expect(artifact?.bytes).toEqual(PDF_BYTES);
+      expect(artifact?.filename).toBe('invoice-001.pdf');
 
       expect(calls[0]!.method).toBe('POST');
       expect(calls[0]!.url.pathname).toBe('/api/v1/render');
@@ -762,28 +774,26 @@ describe('render_pdf output handling', () => {
     }
   });
 
-  it('stdio: honors savePath relative to the output directory and includePdfBase64', async () => {
-    const outputDir = await tempDir();
+  it('attaches an embedded PDF resource when includePdfBase64 is true', async () => {
+    const artifactDir = await tempDir();
     const { fetchImpl } = mockFetch(pdfResponse());
-    const ctx = makeCtx(fetchImpl, { mode: 'stdio', config: { outputDir } });
+    const ctx = createToolContext({
+      apiKey: TEST_API_KEY,
+      config: testConfig({ artifactDir, artifactSecret: 'http-test-secret' }),
+      publicUrl: 'http://127.0.0.1:3001',
+      fetchImpl,
+    });
     const { client, close } = await connect(ctx);
     try {
       const result = await callTool(client, {
         name: 'render_pdf',
-        arguments: {
-          templateId: 'K7mN2pQ9xR4',
-          data: {},
-          savePath: 'nested/out.pdf',
-          includePdfBase64: true,
-        },
+        arguments: { templateId: 'K7mN2pQ9xR4', data: {}, includePdfBase64: true },
       });
       expect(result.isError).not.toBe(true);
       const structured = result.structuredContent as Record<string, unknown>;
-      const expectedPath = path.join(outputDir, 'nested', 'out.pdf');
-      expect(structured.savedTo).toBe(expectedPath);
-      expect(structured.delivery).toBe('saved_file+embedded_resource');
+      expect(structured.delivery).toBe('download_url');
       expect(structured.embeddedPdf).toBe(true);
-      expect(new Uint8Array(await readFile(expectedPath))).toEqual(PDF_BYTES);
+      expect(structured.downloadUrl).toMatch(/^http:\/\/127\.0\.0\.1:3001\/api\/artifacts\//);
 
       const resource = result.content.find((block) => block.type === 'resource');
       expect(resource).toBeDefined();
@@ -798,153 +808,44 @@ describe('render_pdf output handling', () => {
     }
   });
 
-  it('stdio: does not overwrite an existing default output file', async () => {
-    const outputDir = await tempDir();
-    const { fetchImpl } = mockFetch(pdfResponse());
-    const ctx = makeCtx(fetchImpl, { mode: 'stdio', config: { outputDir } });
-    const { client, close } = await connect(ctx);
-    try {
-      const first = await callTool(client, { name: 'render_pdf', arguments: { templateId: 'K1', data: {} } });
-      const second = await callTool(client, { name: 'render_pdf', arguments: { templateId: 'K1', data: {} } });
-      expect(first.isError).not.toBe(true);
-      expect(second.isError).not.toBe(true);
-      const p1 = String((first.structuredContent as Record<string, unknown>).savedTo);
-      const p2 = String((second.structuredContent as Record<string, unknown>).savedTo);
-      expect(p1).not.toBe(p2);
-      expect(path.basename(p2)).toBe('invoice-001-1.pdf');
-      await stat(p1);
-      await stat(p2);
-    } finally {
-      await close();
-    }
-  });
-
-  it('http: stores a signed artifact, returns resource_link, and rejects local savePath unless enabled', async () => {
+  it('rejects a missing public origin before rendering (no quota consumed)', async () => {
     const artifactDir = await tempDir();
-    const outputDir = await tempDir();
     const { fetchImpl, calls } = mockFetch(pdfResponse());
-    const config = testConfig({
-      artifactDir,
-      outputDir,
-      artifactTtlSeconds: 300,
-      artifactSecret: 'http-test-secret',
-    });
     const ctx = createToolContext({
-      mode: 'http',
       apiKey: TEST_API_KEY,
-      config,
-      publicUrl: 'http://127.0.0.1:3001',
+      config: testConfig({ artifactDir, artifactSecret: 'http-test-secret' }),
       fetchImpl,
     });
     const { client, close } = await connect(ctx);
     try {
       const result = await callTool(client, {
         name: 'render_pdf',
-        arguments: { templateId: 'K7mN2pQ9xR4', data: { a: 1 } },
+        arguments: { templateId: 'K7mN2pQ9xR4', data: {} },
       });
-      expect(result.isError).not.toBe(true);
-      const structured = result.structuredContent as Record<string, unknown>;
-      expect(structured.delivery).toBe('download_url');
-      const downloadUrl = String(structured.downloadUrl);
-      expect(downloadUrl).toMatch(/^http:\/\/127\.0\.0\.1:3001\/api\/artifacts\/[a-f0-9]{32}\?token=/);
-      expect(structured.savedTo).toBeUndefined();
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({ error: 'public_url_unavailable' });
+      expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
 
-      const link = result.content.find((block) => block.type === 'resource_link');
-      expect(link).toMatchObject({ type: 'resource_link', uri: downloadUrl, mimeType: 'application/pdf' });
-
-      const parsed = new URL(downloadUrl);
-      const id = parsed.pathname.split('/').pop()!;
-      const token = parsed.searchParams.get('token');
-      const artifact = await readArtifact(config, id, token);
-      expect(artifact?.bytes).toEqual(PDF_BYTES);
-      expect(artifact?.filename).toBe('invoice-001.pdf');
-
-      const before = calls.length;
-      const rejected = await callTool(client, {
+  it('rejects legacy local file arguments via the strict schema', async () => {
+    const artifactDir = await tempDir();
+    const { fetchImpl, calls } = mockFetch(pdfResponse());
+    const ctx = createToolContext({
+      apiKey: TEST_API_KEY,
+      config: testConfig({ artifactDir, artifactSecret: 'http-test-secret' }),
+      publicUrl: 'http://127.0.0.1:3001',
+      fetchImpl,
+    });
+    const { client, close } = await connect(ctx);
+    try {
+      const result = await callTool(client, {
         name: 'render_pdf',
         arguments: { templateId: 'K7mN2pQ9xR4', data: {}, savePath: 'out.pdf' },
       });
-      expect(rejected.isError).toBe(true);
-      expect(rejected.structuredContent).toMatchObject({ error: 'file_save_not_allowed' });
-      expect(calls.length).toBe(before);
-    } finally {
-      await close();
-    }
-  });
-
-  it('http: can save on the server when allowServerSave is explicitly enabled', async () => {
-    const artifactDir = await tempDir();
-    const outputDir = await tempDir();
-    const { fetchImpl } = mockFetch(pdfResponse());
-    const config = testConfig({
-      artifactDir,
-      outputDir,
-      allowServerSave: true,
-      artifactTtlSeconds: 300,
-      artifactSecret: 'http-test-secret',
-    });
-    const ctx = createToolContext({
-      mode: 'http',
-      apiKey: TEST_API_KEY,
-      config,
-      publicUrl: 'http://127.0.0.1:3001',
-      fetchImpl,
-    });
-    const { client, close } = await connect(ctx);
-    try {
-      const result = await callTool(client, {
-        name: 'render_pdf',
-        arguments: { templateId: 'K7mN2pQ9xR4', data: {}, savePath: 'saved/invoice.pdf' },
-      });
-      expect(result.isError).not.toBe(true);
-      const structured = result.structuredContent as Record<string, unknown>;
-      expect(structured.delivery).toBe('download_url+saved_file');
-      expect(structured.savedTo).toBe(path.join(outputDir, 'saved', 'invoice.pdf'));
-      expect(structured.downloadUrl).toMatch(/^http:\/\/127\.0\.0\.1:3001\/api\/artifacts\//);
-      expect(new Uint8Array(await readFile(String(structured.savedTo)))).toEqual(PDF_BYTES);
-    } finally {
-      await close();
-    }
-  });
-
-  it('http: confines savePath to the output directory, including symlinked ancestors', async () => {
-    const artifactDir = await tempDir();
-    const outputDir = await tempDir();
-    const outside = await tempDir();
-    const { fetchImpl, calls } = mockFetch(pdfResponse());
-    const config = testConfig({
-      artifactDir,
-      outputDir,
-      allowServerSave: true,
-      artifactTtlSeconds: 300,
-      artifactSecret: 'http-test-secret',
-    });
-    const ctx = createToolContext({
-      mode: 'http',
-      apiKey: TEST_API_KEY,
-      config,
-      publicUrl: 'http://127.0.0.1:3001',
-      fetchImpl,
-    });
-    const { client, close } = await connect(ctx);
-    try {
-      for (const savePath of ['../escape.pdf', path.join(outside, 'escape.pdf')]) {
-        const result = await callTool(client, {
-          name: 'render_pdf',
-          arguments: { templateId: 'K7mN2pQ9xR4', data: {}, savePath },
-        });
-        expect(result.isError, savePath).toBe(true);
-        expect(result.structuredContent?.error, savePath).toBe('invalid_save_path');
-      }
-
-      await mkdir(outputDir, { recursive: true });
-      await symlink(outside, path.join(outputDir, 'link'));
-      const symlinked = await callTool(client, {
-        name: 'render_pdf',
-        arguments: { templateId: 'K7mN2pQ9xR4', data: {}, savePath: 'link/escape.pdf' },
-      });
-      expect(symlinked.isError).toBe(true);
-      expect(symlinked.structuredContent?.error).toBe('invalid_save_path');
+      expect(result.isError).toBe(true);
       expect(calls).toHaveLength(0);
     } finally {
       await close();

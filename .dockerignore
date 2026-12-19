@@ -1,6 +1,5 @@
 node_modules
 .next
-dist
 out
 coverage
 .git
@@ -9,7 +8,6 @@ coverage
 .env.*
 !.env.example
 *.tsbuildinfo
-pdfpost-mcp-output
 .artifacts
 docs
 tests
