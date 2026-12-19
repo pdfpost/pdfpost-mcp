@@ -55,7 +55,7 @@
 11. **上游字段以 `pdfpost-api` 实际 serde 为准**：字段均为 camelCase；`SaveDraftVersionRequest.layout/variables` 必填；`SaveEmailDraftRequest.subject/bodyFormat/bodyContent/variables` 必填；`filenameRule` 硬上限 240 字符（`render_pdf_batch` 与附件槽均已对齐）；`pdfVersionId`（附件槽）不是 `versionId`；直写 `layout` 时 `sourceVersionId` 仍会被校验并记录为血缘。修改工具前先核对 `pdfpost-api/src/**/data_plane.rs`、`versions.rs`、`pdf_render.rs` 与 `schema_merger.rs`。
 12. **Node 版本**：要求 ≥20.9（Next 16 与 Web Standard APIs）；Docker 使用 Node 22。
 13. **不发布本地客户端包**：当前仓库是服务端部署仓库（`private: true`）；不要再添加 `bin`/`tsup`/stdio 打包或 `npx` 使用说明。对外只暴露远程 `POST /api/mcp`。
-14. **上游 TODO 对齐**：`stream | artifact` 参数、artifact 响应字段、TTL、幂等与错误语义尚待 `pdfpost-api` 按 [../architecture/apis/open_api.md §9](../architecture/apis/open_api.md) 落地；过渡期内 MCP artifact 层可继续维护，但新增功能需同时考虑未来切换为上游 `downloadUrl` 透传，避免把 MCP 自建 URL 固化为对外契约。
+14. **上游 TODO 对齐**：`pdfpost-api` 已定 `output: "stream" | "artifact"` 参数（仅 `render`；默认 `stream`；artifact 成品 24h、预签名 URL 15 分钟；`preview` 本轮不支持；失败码含 `503 artifact_write_failed`），设计/验收见 [../architecture/apis/open_api.md §9](../architecture/apis/open_api.md)，尚待实现。过渡期内 MCP artifact 层可继续维护，但新增功能需同时考虑未来切换为上游 `downloadUrl` 透传，避免把 MCP 自建 URL 固化为对外契约。
 
 ---
 
