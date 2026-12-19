@@ -11,7 +11,7 @@ import {
   templateIdSchema,
   writeAnnotations,
 } from './shared';
-import { deliverRenderedPdf, preflightRenderOutput } from './render-output';
+import { artifactRenderResult, streamRenderResult } from './render-result';
 
 export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -117,7 +117,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Render PDF (synchronous)',
       description:
-        'Synchronously render one PDF from an enabled PDF template with a published active version (`render`; consumes 1 PDF quota). data must be a single object matching the template inputSchema; run validate_render first. output defaults to "stream": the PDF is returned directly as an MCP embedded resource (application/pdf, base64) plus metadata, with no server-side storage or URL. output="artifact" (interim until the Open API output: artifact mode lands) stores the PDF briefly on the MCP server and returns a short-lived tokenized downloadUrl + resource_link. Optional includePdfBase64 adds an embedded resource in artifact mode. Optional idempotencyKey (24h) makes retries safe. Returns metadata incl. pageCount, renderMs, billedPdf, requestId.',
+        'Synchronously render one PDF from an enabled PDF template with a published active version (`render`; consumes 1 PDF quota). data must be a single object matching the template inputSchema; run validate_render first. output defaults to "stream": the PDF is returned directly as an MCP embedded resource (application/pdf, base64) plus metadata, with no server-side storage or URL. output="artifact" asks PDFPost for an upstream R2 artifact and returns the upstream 200 JSON (downloadUrl, downloadFilename, artifactBytes, artifactExpiresAt, ...) as structuredContent plus an MCP resource_link; the MCP server stores nothing and hosts no download URL. Optional idempotencyKey (24h) makes retries safe. Returns metadata incl. pageCount, renderMs, billedPdf, requestId.',
       inputSchema: z
         .object({
           templateId: templateIdSchema,
@@ -135,15 +135,9 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
             .enum(['stream', 'artifact'])
             .optional()
             .describe(
-              'Response delivery: "stream" (default) returns the PDF directly as an MCP embedded resource; "artifact" returns a short-lived tokenized downloadUrl + resource_link (interim until upstream artifact mode is available).',
+              'Response delivery: "stream" (default) returns the PDF directly as an MCP embedded resource; "artifact" returns PDFPost\'s upstream R2 artifact downloadUrl + downloadFilename (short-lived presigned URL) as structuredContent plus an MCP resource_link. No local storage or MCP-hosted URL.',
             ),
           idempotencyKey: idempotencyKeySchema.optional(),
-          includePdfBase64: z
-            .boolean()
-            .optional()
-            .describe(
-              'Artifact mode only: also attach the PDF as an MCP embedded resource (base64); may be large. Stream mode always returns the embedded PDF. Default false.',
-            ),
         })
         .strict(),
       annotations: writeAnnotations(false),
@@ -151,28 +145,33 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
     async (args, extra) =>
       runTool('render_pdf', async () => {
         const output = args.output ?? 'stream';
-        await preflightRenderOutput(ctx, output);
-        // Upstream Open API does not accept `output` yet (TODO: open_api.md §9);
-        // it always streams the PDF bytes. MCP adapts delivery locally: `stream`
-        // returns those bytes as an embedded resource; `artifact` adds the
-        // interim artifact store + signed URL. When upstream supports
-        // output="artifact", forward it and pass through the upstream URL.
+        const body = {
+          templateId: args.templateId,
+          versionId: args.versionId,
+          batchToken: args.batchToken,
+          data: args.data,
+          filename: args.filename,
+          output,
+        };
+        // PDFPost decides delivery: `stream` returns application/pdf bytes;
+        // `artifact` stores the PDF in upstream R2 and returns 200 JSON with a
+        // presigned downloadUrl. MCP passes both through as-is.
+        if (output === 'artifact') {
+          const res = await ctx.api.requestJson('POST', '/render', {
+            body,
+            idempotencyKey: args.idempotencyKey,
+            signal: extra.signal,
+          });
+          return artifactRenderResult(res.data, res.meta);
+        }
         const res = await ctx.api.requestPdf('/render', {
-          body: {
-            templateId: args.templateId,
-            versionId: args.versionId,
-            batchToken: args.batchToken,
-            data: args.data,
-            filename: args.filename,
-          },
+          body,
           idempotencyKey: args.idempotencyKey,
           signal: extra.signal,
         });
-        return deliverRenderedPdf(ctx, res, {
+        return streamRenderResult(res, {
           templateId: args.templateId,
           requestedVersionId: args.versionId,
-          output,
-          includePdfBase64: args.includePdfBase64,
         });
       }),
   );

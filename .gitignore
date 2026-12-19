@@ -7,6 +7,5 @@ coverage/
 .env
 .env.local
 .env.*.local
-.artifacts/
 .DS_Store
 npm-debug.log*

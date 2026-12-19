@@ -16,7 +16,7 @@ PDFPost MCP 是**我们托管的远程 Streamable HTTP 服务**，不提供 stdi
 - API Key 格式：`ppk_` + 43 位 base64url，共 47 字符；在 PDFPost 控制台 Settings → API Keys 创建，按需勾选 Scope。
 - 服务端会为每个上游请求自动加 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`，PDFPost 统计归类为 `agent` 来源；客户端无需自行伪造。
 - 工具名不带前缀（`get_workspace`、`render_pdf` 等 26 个）；在 DSH、Claude Code、Codex 等客户端中通常显示为 `mcp__pdfpost__<tool>`。
-- `render_pdf` 默认 `output: "stream"`：PDF 作为 MCP embedded resource（`application/pdf`，base64）返回，不产生 URL；DSH 等不消费 embedded resource 的客户端应传 `output: "artifact"` 获取短时下载 URL（当前由 MCP 过渡托管），或使用 `render_pdf_batch` 走上游 R2 ZIP 链接。
+- `render_pdf` 默认 `output: "stream"`：PDF 作为 MCP embedded resource（`application/pdf`，base64）返回，不产生 URL；DSH 等不消费 embedded resource 的客户端应传 `output: "artifact"` 获取 PDFPost 上游 R2 的短时 `downloadUrl`（同时返回 `resource_link`），或使用 `render_pdf_batch` 走上游 R2 ZIP 链接。MCP 服务端不保存 PDF、不托管下载链接。
 - 浏览器直连默认被 CORS 拒绝（`403 forbidden_origin`）；如确有浏览器型客户端，需由服务端配置 `PDFPOST_MCP_CORS_ORIGINS`。CLI/harness 不发送 `Origin`，不受影响。
 - 服务不提供 OAuth，不要配置 `oauth` 字段；OAuth 与 `Authorization` 头不能同时存在。
 
@@ -158,4 +158,4 @@ bearer_token_env_var = "PDFPOST_API_KEY"  # 读取环境变量，发送 Authoriz
 - **API Key scopes**：每个 Key 自动带 `workspace:read` 且至少选一个业务 scope。按需勾选：`render`（渲染/批量/上传槽/任务查询；`validate_render` 可用 `render` 或 `templates:read`）、`templates:read`（模板/版本读取与预览）、`templates:write`（创建/更新草稿）、`logs:read`（模板日志）、`workspace:overview`（`get_overview`）；`email` 用于 `deliver_email*` 且需 Pro+ 方案（邮件模板读写走 `templates:*` + Pro+）。缺 scope 时上游返回 `403 insufficient_scope`。
 - **常见错误**：`401` → 检查 `Authorization: Bearer ppk_...` 是否为 47 位、无空白、未吊销/过期；`403 insufficient_scope` → 补 scope；`403 forbidden_origin` → 浏览器直连被 CORS 拒绝，改由服务端/CLI 调用；`429 rate_limit_exceeded` → 按 `Retry-After` 退避（工作空间 RPM：Free 20 / Pro 45 / Business 90）。
 - **验证连接**：`claude mcp list`、`codex mcp list`、DSH 中检查 `mcp__pdfpost__get_workspace` 等工具；若失败，先确认 `https://mcp.pdfpost.app/api/mcp` 可从客户端网络访问、Key 有效且带所需 Scope。
-- **产物下载**：`render_pdf` 默认 `output="stream"` 直接返回 embedded PDF，无 `downloadUrl`；`output="artifact"` 返回的 `downloadUrl` 是带 TTL 的随机 token 链接，无需 API Key 即可下载，属短期能力凭证，不要公开分享。当前同步渲染 URL 由 MCP 服务临时托管（Open API `stream | artifact` 参数的过渡实现，见 [open_api.md §9](../../architecture/apis/open_api.md)），批量任务 ZIP 由 PDFPost R2 直接返回短时下载链接。
+- **产物下载**：`render_pdf` 默认 `output="stream"` 直接返回 embedded PDF，无 `downloadUrl`；`output="artifact"` 返回的 `downloadUrl` 是 PDFPost 上游 R2 预签名链接（默认 15 分钟有效，成品 24 小时过期），无需 API Key 即可下载，属短期能力凭证，不要公开分享；MCP 只透传该链接，不托管、不代理、不落盘（`/api/artifacts` 不存在）。批量任务 ZIP 同样由 PDFPost R2 直接返回短时下载链接。

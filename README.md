@@ -19,9 +19,9 @@
 - **来源正确归因**：每个上游请求自动附带 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`，PDFPost 审计/统计会将其归为 `agent` 来源（符合 `api_key.md` §4.2）。
 - **严格草稿写边界**：与 Open API 完全一致——只允许创建模板草稿、创建/更新草稿版本；**不存在**发布、启用、停用、删除、复制、路由元数据修改等控制台能力。渲染与投递要求目标模板已启用且存在已发布版本。
 - **无状态 Streamable HTTP**：`POST /api/mcp`（别名 `/mcp`），JSON 响应，无会话、无 SSE（`GET`/`DELETE` 返回 `405`）；可水平扩展。
-- **PDF 产物**：`render_pdf` 支持 `output` 参数：默认 `stream` 直接把 PDF 作为 MCP embedded resource 返回（不落盘、不产生 URL）；`output: "artifact"` 为过渡模式，暂存 MCP 服务端 artifact 目录并返回带 TTL 的随机 token 下载 URL 与 `resource_link`。批量渲染/投递的 ZIP 由 PDFPost R2 提供短时下载链接。**说明**：Open API 当前 `POST /api/v1/render` 仅支持 stream 二进制返回；规划中的 `stream | artifact` 输出模式参数见 [open_api.md §9](../architecture/apis/open_api.md)。MCP 的 `artifact` 模式是上游支持 `output: "artifact"` 前的**过渡兼容实现**，上游上线后改为透传上游 `downloadUrl` 并移除本层（见 §11）。
-- **不做什么**：不提供 OAuth、不提供 stdio/桌面本地模式、不代管控制台发布流程、不在服务端保存 API Key、不做跨实例会话/产物共享（`artifact` 模式多副本需共享 artifact 目录）。
-- **上游 TODO 对齐**：`pdfpost-api` 已定 `output: "stream" | "artifact"` 参数（仅 `render`；默认 `stream`；artifact 成品 24h、预签名 URL 15 分钟；失败返回 `503 artifact_write_failed` 等），完整设计与验收清单见 [open_api.md §9](../architecture/apis/open_api.md)，尚待实现；MCP 侧 artifact 层是过渡方案，不是最终契约。
+- **PDF 产物**：`render_pdf` 支持 `output` 参数：默认 `stream` 向 PDFPost 请求 `application/pdf` 并直接把 PDF 作为 MCP embedded resource 返回（不落盘、不产生 URL）；`output: "artifact"` 向 PDFPost 请求上游 R2 artifact，把上游 200 JSON（`downloadUrl`、`downloadFilename`、`artifactBytes`、`artifactExpiresAt` 等）原样作为 `structuredContent` 返回，并附带 MCP `resource_link`。**MCP 服务端不保存 PDF、不生成也不托管下载 URL，没有 `/api/artifacts` 路由。** 批量渲染/投递的 ZIP 同样由 PDFPost R2 提供短时下载链接。
+- **不做什么**：不提供 OAuth、不提供 stdio/桌面本地模式、不代管控制台发布流程、不在服务端保存 API Key、不在服务端持久化/中转渲染产物。
+- **上游 `output` 契约**：`POST /api/v1/render` 支持 `output: "stream" | "artifact"`（仅 `render`；默认 `stream`；artifact 成品 24h、预签名 URL 15 分钟；R2 未配置/写入失败返回 `503 asset_storage_not_configured` / `503 artifact_write_failed`）。MCP 只透传该契约与上游 `downloadUrl`，不自建 artifact 层；契约见 [open_api.md §9.1](../architecture/apis/open_api.md)。
 
 > 当前实现按“**只保留托管服务**”收敛：仓库是服务端部署仓库，不再构建或发布用户本地 `pdfpost-mcp`/`npx` CLI；如需调整产品形态，请先更新本节与架构文档。
 
@@ -79,7 +79,7 @@ Accept: application/json, text/event-stream
 
 连接后工具通常显示为 `mcp__pdfpost__<tool>`。**不要把真实 API Key 提交到仓库或聊天中。**
 
-> 生产上线建议使用 `https://mcp.pdfpost.app` 或贵司确定的自有域名，并在部署时配置 `PDFPOST_MCP_PUBLIC_URL`。
+> 生产上线建议使用 `https://mcp.pdfpost.app` 或贵司确定的自有域名；服务端无需配置产物目录或公网 URL。
 
 ---
 
@@ -108,7 +108,7 @@ Accept: application/json, text/event-stream
 | 19 | `get_email_template_logs` | `GET /email-templates/{id}/logs` | `logs:read` + Pro+ | 最近 ≤100 条，收件人强制脱敏 |
 | 20 | `validate_render` | `POST /validate` | `render` 或 `templates:read` | 零扣费干跑校验（单对象或数组），不写审计 |
 | 21 | `create_render_batch_token` | `POST /render/batch-token` | `render` | 临时 WebP 上传槽（仅 `image/webp`，≤512 KiB，≤200 张） |
-| 22 | `render_pdf` | `POST /render` | `render` | 同步单条 PDF，消耗 1 配额；默认 `output=stream` 返回 embedded PDF，`output=artifact` 返回短期下载 URL（过渡） |
+| 22 | `render_pdf` | `POST /render` | `render` | 同步单条 PDF，消耗 1 配额；默认 `output=stream` 返回 embedded PDF；`output=artifact` 透传上游 R2 `downloadUrl` + `resource_link` |
 | 23 | `render_pdf_batch` | `POST /render/batch` | `render` | 异步 JSON 数组批量渲染，202 + `jobId`，产物为 ZIP |
 | 24 | `deliver_email` | `POST /deliver` | `email` + Pro+ | 单封高优异步投递，202 + `jobId` |
 | 25 | `deliver_email_batch` | `POST /deliver/batch` | `email` + Pro+ | 批量异步投递，202 + `jobId` |
@@ -134,33 +134,30 @@ Accept: application/json, text/event-stream
 
 ### 4.1 同步单条：`render_pdf`
 
-上游 `POST /api/v1/render` 当前总是返回 `application/pdf` 二进制流（无下载 URL、不落成品 R2）。MCP 的 `render_pdf` 提供 `output` 参数：
+上游 `POST /api/v1/render` 支持 `output: "stream" | "artifact"`（默认 `stream`）。`render_pdf` 把调用方的 `output` 原样放进上游请求体，并按响应形态透传：
 
-- **`output: "stream"`（默认）**：直接把上游 PDF 作为 MCP embedded resource 返回（`application/pdf`，base64 blob），同时返回文本摘要与 `structuredContent` 元数据；**不写 artifact 目录、不生成 URL，也不依赖 `PDFPOST_MCP_PUBLIC_URL`**。
+- **`output: "stream"`（默认）**：上游返回 `application/pdf` 二进制，MCP 原样作为 MCP embedded resource 返回（`type: "resource"`、`mimeType: "application/pdf"`、`blob` 为 base64），同时返回文本摘要与 `structuredContent` 元数据（`filename`、`templateId`、`templateVersionId`、`pageCount`、`renderMs`、`pdfBytes`、`billedPdf`、`idempotentReplay`、`requestId`、`rateLimit`、`delivery: "embedded_resource"`、`embeddedPdf: true`）；**不产生 `downloadUrl`/`resource_link`，不落盘、不依赖任何服务端产物配置**。
   - 适合能处理 MCP embedded resources 的客户端；DSH 等客户端对 embedded resource 只显示诊断文本，若需要 URL 请用 `artifact` 模式或批量任务。
-- **`output: "artifact"`（过渡模式）**：上游暂不支持 `output: "artifact"` 时，由 MCP 侧临时履行 artifact 交付：
-  1. 把 PDF 写入 `PDFPOST_MCP_ARTIFACT_DIR`（默认 `os.tmpdir()/pdfpost-mcp-artifacts`），随机 32 位 hex id + **随机 256-bit token**；token 仅以 SHA-256 哈希存入同目录 sidecar，**不设置/不依赖任何全局签名 secret**；
-  2. 返回 `structuredContent.downloadUrl`（默认 10 分钟有效，`PDFPOST_MCP_ARTIFACT_TTL_SECONDS`）、`downloadUrlExpiresAt`、`filename`、`pageCount`、`renderMs`、`billedPdf`、`requestId` 等；
-  3. 同时附带 MCP `resource_link` 内容块；若 `includePdfBase64: true` 也附带 embedded resource；
-  4. `GET /api/artifacts/{id}?token=...` 校验 id、token 哈希与 sidecar 过期时间后返回 PDF（`Content-Disposition: attachment`、`nosniff`、CSP sandbox、`Cache-Control: private, no-store`）；`HEAD` 可用于检查可用性。
+- **`output: "artifact"`**：上游把 PDF 写入 R2 并返回 `200 application/json`，MCP 将上游 JSON **原样**作为 `structuredContent` 返回（不添加本地字段或 URL）：
+  - 字段：`requestId`、`templateId`、`templateVersionId`、`downloadFilename`、`artifactBytes`、`pageCount`、`renderMs`、`billedPdf`、`idempotentReplay`、`downloadUrl`、`downloadUrlExpiresInSecs`、`artifactExpiresAt`、`artifactExpired`；
+  - 同时附带 MCP `resource_link`（`uri: downloadUrl`、`name: downloadFilename`、`mimeType: application/pdf`、`size: artifactBytes`）；不附加 embedded PDF；
+  - `downloadUrl` 由 PDFPost 上游签发（R2 预签名 GET，默认 15 分钟有效；成品对象 24 小时过期），**不是 MCP 托管 URL**；MCP 只校验其为非空 http(s) 字符串，缺失或格式非法时返回 `isError: true`（`error: "invalid_artifact_response"`）；
+  - MCP 服务端不写盘、不缓存 PDF、不代理下载；`GET /api/artifacts/...` 不存在（返回 404）。
 
-> **过渡说明**：`/api/artifacts`、`PDFPOST_MCP_ARTIFACT_DIR`、`PDFPOST_MCP_ARTIFACT_TTL_SECONDS`、`PDFPOST_MCP_PUBLIC_URL` 仅服务于 `output: "artifact"` 的过渡 artifact 层。待 Open API 增加 `output: "stream" | "artifact"` 参数并支持上游 `artifact` 模式后，`render_pdf` 的 artifact 模式直接透传上游 R2 `downloadUrl`，以上配置与路由随之移除（见 [open_api.md §9](../architecture/apis/open_api.md)）。
-
-> **下载 URL 是短期能力凭证**（bearer-like），无需 API Key 即可下载，请勿写入公开日志或转发给无关人员。服务端不保存 API Key。
+> **下载 URL 是短期能力凭证**（bearer-like），由上游 R2 签发，无需 API Key 即可下载，请勿写入公开日志或转发给无关人员。服务端不保存 API Key。
 
 `render_pdf` 可选参数：
 
-- `output`：`"stream" | "artifact"`，默认 `"stream"`。
-- `includePdfBase64`：仅 `artifact` 模式有效；为 `true` 时额外附带 embedded resource。**可能很大**，按需使用；`stream` 模式始终返回 embedded PDF。
+- `output`：`"stream" | "artifact"`，默认 `"stream"`；原样进入上游请求体。
 - `idempotencyKey`：24 小时内相同 Key + 相同载荷重放原结果；重试计费调用时务必复用同一 Key。
 
-托管服务**不提供本地文件落盘**（没有 `savePath`、`PDFPOST_MCP_OUTPUT_DIR`、stdio 模式）。`stream` 模式由客户端从 embedded resource 取二进制；`artifact` 模式可由 harness/Agent 用 HTTP 拉取 `downloadUrl` 后保存到自己的工作区。
+托管服务**不提供本地文件落盘**（没有 `savePath`、没有服务端产物目录配置、没有内嵌 PDF 附加参数、没有 stdio 模式）。`stream` 模式由客户端从 embedded resource 取二进制；`artifact` 模式由 harness/Agent 直接用 HTTP 拉取上游 `downloadUrl` 后保存到自己的工作区。
 
 ### 4.2 批量任务
 
 `render_pdf_batch` / `deliver_email*` 固定返回 `202 + jobId`。`get_job` 会返回状态（`queued | processing | assembling | succeeded | partial_failed | failed`）、进度、前 100 条错误、账单、投递摘要与 ZIP 下载链接。请使用退避轮询，避免紧密循环。`deliver_email` 的 `messageId`/`channelId`/`routingMatchedBy` 在单封任务终态成功后返回。
 
-批量 ZIP 由 PDFPost R2 提供短时 `downloadUrl`（15 分钟，成品 24 小时过期）；MCP 服务不转存大文件。
+批量 ZIP 与同步 `artifact` 模式均由 PDFPost R2 提供短时 `downloadUrl`（15 分钟，成品 24 小时过期）；MCP 服务不转存、不代理大文件。
 
 ---
 
@@ -196,7 +193,7 @@ Accept: application/json, text/event-stream
 
 - 覆盖：401/403/404/409/422/429 及领域错误码；`hint` 针对 `insufficient_scope`、`plan_email_not_supported`、`rate_limit_exceeded`、`preview_rate_limit_exceeded`、`draft_already_exists`、`template_version_not_draft`、`template_disabled`、`schema_validation_failed`、`batch_limit_exceeded`、`quota_exceeded`、`attachment_pdf_not_published`、`recipient_limit_exceeded`、`variable_schema_conflict`、`temp_*` 等给出可执行建议；未知错误码回退通用 HTTP 提示。
 - 传输故障映射为 `upstream_timeout` / `upstream_network` / `upstream_aborted` / `upstream_invalid_response`，并标记 `retryable`。HTTP 客户端断开连接会通过 `request.signal` 取消在途上游请求；MCP `notifications/cancelled` 通过每次调用的 `extra.signal` 取消（无状态 HTTP 下取消通知无法跨请求关联到同一调用，因此以连接断开/客户端工具超时为准）。
-- 成功 JSON 响应同时返回可读文本（前缀 `requestId` / `rateLimit`）与 `structuredContent`；二进制 PDF 的元数据与交付方式见 §4。
+- 成功 JSON 响应同时返回可读文本（前缀 `requestId` / `rateLimit`）与 `structuredContent`；`render_pdf` 的 stream/artifact 两种交付形态见 §4。
 - HTTP 层错误（未带 Key、Key 格式错误、浏览器 Origin 被拒、内部异常）返回 JSON `{error,message}`；MCP 客户端会将其显示为连接/请求失败。
 - 不在服务端自动重试任何上游请求（避免重复扣费）；批量/投递/渲染支持 `Idempotency-Key`，由 Agent 在重试时复用。
 
@@ -215,6 +212,7 @@ Accept: application/json, text/event-stream
 | 422 | `schema_validation_failed` | 按字段路径修正 `data`；不扣配额 |
 | 429 | `rate_limit_exceeded` / `preview_rate_limit_exceeded` | 按 `retryAfterSecs` / `Retry-After` 退避；工作空间 RPM：Free 20 / Pro 45 / Business 90；预览 30/小时 |
 | 500 | `internal_error` / 上游 5xx | 检查 MCP 服务与上游连通性；避免盲重试非幂等调用 |
+| 503 | `asset_storage_not_configured` / `artifact_write_failed` | `artifact` 模式所需 R2 未配置或写入失败；不扣费/释放预占，改用 `output: "stream"` 或重试 |
 
 完整错误码以上游 [open_api.md](../architecture/apis/open_api.md) §8、[pdf_template.md](../architecture/apis/pdf_template.md) §9、[email_template.md](../architecture/apis/email_template.md) §6 为准。
 
@@ -228,24 +226,23 @@ Accept: application/json, text/event-stream
 | :--- | :--- | :--- |
 | `PDFPOST_API_BASE_URL` | `https://api.pdfpost.app/api/v1` | 上游 API 基址；裸 origin 自动补 `/api/v1`；必须是 http(s)、无凭据/查询串 |
 | `PDFPOST_MCP_UPSTREAM_TIMEOUT_MS` | `60000` | 单次上游请求超时（5000–600000 ms）；覆盖连接与响应体读取；大渲染请同步调大客户端工具超时 |
-| `PDFPOST_MCP_PUBLIC_URL` | 从请求推导 | **仅 `output: "artifact"` 模式**：生成 `downloadUrl` 的外网基址；反向代理/自定义域名/多级代理时建议显式配置。`stream` 模式不需要 |
-| `PDFPOST_MCP_ARTIFACT_DIR` | `os.tmpdir()/pdfpost-mcp-artifacts` | **仅 `artifact` 模式**：PDF 产物目录；多副本需共享卷（token 哈希随 sidecar 存储，无需全局 secret） |
-| `PDFPOST_MCP_ARTIFACT_TTL_SECONDS` | `600` | **仅 `artifact` 模式**：产物与下载链接有效期（60–86400 秒） |
 | `PDFPOST_MCP_CORS_ORIGINS` | 空 | 允许的浏览器 Origin，逗号分隔；空=拒绝带 `Origin` 的浏览器请求；`*` 允许全部 |
 | `PDFPOST_MCP_MAX_BODY_BYTES` | `37748736`（36 MiB） | MCP 请求体上限（1024–64 MiB）；批量渲染载荷上限 32 MiB |
 | `NEXT_TELEMETRY_DISABLED` | — | 建议生产设为 `1` |
 
 > **API Key 不参与服务端环境变量配置**：只从每个 MCP 请求的 `Authorization` / `X-PDFPost-API-Key` 读取，不写入 Docker 镜像或 Git。
 
+> `render_pdf` 的两种输出模式均无需额外环境变量：`stream` 直接透传 PDF 字节，`artifact` 透传上游 R2 链接。MCP 服务端没有产物目录、TTL 或公网 URL 配置，也没有 `/api/artifacts` 路由。
+
 ### 6.2 HTTP 行为
 
 - `POST /api/mcp`（以及 rewrite 别名 `POST /mcp`）：MCP Streamable HTTP，`enableJsonResponse: true`，无 `Mcp-Session-Id`；路由 `maxDuration = 600` 与上游超时上限对齐（Vercel 等 Serverless 平台可能强制更低上限，因此生产推荐 standalone/Docker 自托管）。
 - `GET` / `DELETE /api/mcp`：`405`（不提供 SSE 流；无状态会话不可终止）。
 - `OPTIONS /api/mcp`：按 CORS 配置返回 `204`。
-- `GET /api/artifacts/{id}?token=...`：`artifact` 模式 PDF 下载（随机 token 哈希校验 + TTL）；`HEAD` 同理。
+- `/api/artifacts/*`：不存在（返回 404）；同步渲染的 `downloadUrl` 由上游 R2 直接提供，不经过 MCP 服务。
 - `GET /api/healthz`：健康检查（不访问上游、不泄漏配置）。
 - `GET /`：服务描述 JSON。
-- 本服务生成的 JSON/artifact 响应均带 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`（Next 自带的 404 页面除外）。
+- 本服务生成的 JSON 响应均带 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`（Next 自带的 404 页面除外）。
 
 ---
 
@@ -255,14 +252,14 @@ Accept: application/json, text/event-stream
 | :--- | :--- |
 | API Key | 逐请求 `Authorization` / `X-PDFPost-API-Key`；不持久化、不写日志、不进错误文本；上游请求禁用重定向；Key 格式前置校验；无 OAuth/Cookie 会话 |
 | 租户隔离 | 完全依赖上游 API Key 的 `workspace_id` 与 Scope 门控；MCP 不跨 Key 复用缓存或会话 |
-| 产物链接 | 32 hex 随机 id + 256-bit 随机 token（仅 SHA-256 哈希写入 sidecar，恒定时间比较）+ TTL；无全局签名 secret；文件名净化；`attachment` + `nosniff` + CSP sandbox；文件 `0600`；过期惰性清理 |
+| 产物链接 | 同步渲染的 `downloadUrl` 由上游 PDFPost 签发 R2 预签名 URL（15 分钟）；MCP 只校验其为非空 http(s) 地址后原样透传，不代理、不落盘、不重写；`artifact` 模式不返回 embedded PDF |
 | 浏览器/CSRF | 无 Cookie、无浏览器会话；CORS 默认拒绝任何 `Origin`；开启时回显白名单并 `Vary: Origin` |
 | 请求面 | 只支持 POST JSON-RPC；请求体上限可配；上游超时覆盖连接与响应体读取；`redirect: 'error'`；不提供任意 URL 代理；客户端断开即中止上游请求（`request.signal`） |
 | 边界 | 无发布/启用/禁用/删除工具；不暴露控制台 Cookie 接口；不调用内部 API；无本地文件写入 |
 | 日志 | stderr/Next 日志只记录工具名与错误消息；不记录 Key、Authorization、载荷正文；`requestId` 可供审计关联 |
-| 数据最小化 | 工具只转交调用方提供的 `data`/`layout`；不在服务端持久化模板内容；Artifact 只保存最终 PDF 短期副本 |
+| 数据最小化 | 工具只转交调用方提供的 `data`/`layout`；不在服务端持久化模板内容；不保存渲染产物（`stream` 仅在内存中转发字节，`artifact` 仅返回上游 URL） |
 
-若在公网暴露，建议：TLS 终止、限制管理入口、设置 `PDFPOST_MCP_PUBLIC_URL`、配置 `PDFPOST_MCP_CORS_ORIGINS`（如确需浏览器）、使用独立低权限系统用户运行、为 artifact 目录设置配额/清理策略、监控 4xx/5xx 与上游 429。
+若在公网暴露，建议：TLS 终止、限制管理入口、配置 `PDFPOST_MCP_CORS_ORIGINS`（如确需浏览器）、使用独立低权限系统用户运行、设置请求体上限与速率限制、监控 4xx/5xx 与上游 429。
 
 ---
 
@@ -273,7 +270,6 @@ pdfpost-mcp/
 ├── src/
 │   ├── app/
 │   │   ├── api/mcp/route.ts             # Streamable HTTP MCP 入口（无状态）
-│   │   ├── api/artifacts/[id]/route.ts  # artifact 模式 PDF 下载（随机 token 哈希校验）
 │   │   ├── api/healthz/route.ts
 │   │   └── route.ts                     # 服务描述
 │   ├── lib/
@@ -282,9 +278,8 @@ pdfpost-mcp/
 │   │   ├── version.ts
 │   │   └── mcp/
 │   │       ├── api-client.ts            # 上游 HTTP 客户端、超时/中止、错误与 header 解析
-│   │       ├── artifact-store.ts        # artifact 存储（随机 token 哈希）
 │   │       ├── context.ts               # 每请求 ToolContext + 上游客户端
-│   │       ├── http-utils.ts            # CORS / public URL / 响应头
+│   │       ├── http-utils.ts            # CORS / 响应头 / JSON 错误
 │   │       ├── instructions.ts          # MCP server instructions
 │   │       ├── result.ts                # JSON/错误/提示格式化
 │   │       ├── server.ts                # createPdfpostMcpServer
@@ -304,16 +299,16 @@ pdfpost-mcp/
 
 ```bash
 npm run typecheck     # tsc --noEmit
-npm test              # Vitest（74 项）：配置、API Key、API Client、Artifact、CORS、26 工具路由、渲染交付与取消
+npm test              # Vitest（71 项）：配置、API Key、API Client、CORS、26 工具路由、渲染交付（stream/artifact）与取消
 npm run build         # next build（standalone）
 npm run test:e2e      # 重新构建并运行 scripts/e2e-http.mjs
 ```
 
 `scripts/e2e-http.mjs` 会启动：
 
-1. 本地模拟 PDFPost 上游（实现 workspace/overview/templates/validate/render/batch/deliver 等必要端点，并校验收到的 `Authorization`、`X-PDFPost-Source: mcp`、`User-Agent`）；
-2. 真实 Next standalone 服务（临时端口、临时 artifact 目录、显式 CORS/Public URL）；
-3. 官方 MCP SDK 客户端通过 Streamable HTTP 连接，验证：26 个 Tool、成功调用、错误透传、`render_pdf` 默认 stream 返回 embedded PDF、artifact 模式返回下载链接与篡改拒绝（过期由单元测试覆盖）、artifact embedded resource、客户端断连取消上游请求、CORS 允许来源与回退 Key、服务健康。
+1. 本地模拟 PDFPost 上游（实现 workspace/overview/templates/validate/render/batch/deliver 等必要端点，并校验收到的 `Authorization`、`X-PDFPost-Source: mcp`、`User-Agent`；`/render` 按请求体 `output` 返回 PDF 字节或 mock R2 JSON）；
+2. 真实 Next standalone 服务（临时端口、临时 TMPDIR、显式 CORS；无产物目录/公网 URL 配置）；
+3. 官方 MCP SDK 客户端通过 Streamable HTTP 连接，验证：26 个 Tool、成功调用、错误透传、`render_pdf` 默认 stream 返回 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传上游 R2 `downloadUrl` 与 `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、`/api/artifacts/*` 返回 404、客户端断连取消上游请求、CORS 允许来源与回退 Key、服务健康。
 
 测试设计说明：
 
@@ -328,13 +323,11 @@ npm run test:e2e      # 重新构建并运行 scripts/e2e-http.mjs
 # 本地构建并运行
 npm run build
 PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \
-PDFPOST_MCP_PUBLIC_URL=https://mcp.pdfpost.app \
 npm start
 
 # 或 standalone server.js
 PORT=3001 HOSTNAME=0.0.0.0 \
 PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \
-PDFPOST_MCP_PUBLIC_URL=https://mcp.pdfpost.app \
 node .next/standalone/server.js
 ```
 
@@ -344,16 +337,14 @@ Docker：
 ./docker-build.sh pdfpost-mcp v0.1
 docker run --rm -p 3001:3001 \
   -e PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \
-  -e PDFPOST_MCP_PUBLIC_URL=https://mcp.pdfpost.app \
-  -e PDFPOST_MCP_ARTIFACT_DIR=/tmp/pdfpost-mcp-artifacts \
   pdfpost-mcp:v0.1
 ```
 
-- 运行用户为非 root `nextjs`；`/tmp/pdfpost-mcp-artifacts` 可在镜像内写。
-- 多副本：`artifact` 模式目录需共享卷（或改用单副本/粘性路由）；token 哈希随 sidecar 存储，无需共享签名 secret；`stream` 模式不依赖 artifact 目录。无状态 MCP 请求本身可任意路由。
-- 反向代理：保留 `Host`、`X-Forwarded-Proto/Host`，或显式设置 `PDFPOST_MCP_PUBLIC_URL`；请求体上限至少 36 MiB（批量载荷可能 32 MiB）。
+- 运行用户为非 root `nextjs`；镜像内无需可写产物目录。
+- 多副本：服务完全无状态，不保存产物、不需要共享卷；所有 MCP 请求可任意路由。
+- 反向代理：按常规传递 `Host`/`X-Forwarded-*`；请求体上限至少 36 MiB（批量载荷可能 32 MiB）。
 - 健康检查：`GET /api/healthz` 不访问上游；上游不可用时仍返回 200，实际调用会在 Tool Result 中呈现 `upstream_*` 错误。
-- 网络出口：MCP 服务需能访问 `PDFPOST_API_BASE_URL`；批量 ZIP `downloadUrl` 由客户端直接访问 R2，MCP 服务无需代理。
+- 网络出口：MCP 服务需能访问 `PDFPOST_API_BASE_URL`；同步 artifact 与批量 ZIP 的 `downloadUrl` 由客户端直接访问上游 R2，MCP 服务无需代理或访问 R2。
 - 对外域名：建议使用 `https://mcp.pdfpost.app`（或贵司确认的域名）并配置 TLS、限流/WAF 与日志脱敏。
 
 ---
@@ -363,8 +354,7 @@ docker run --rm -p 3001:3001 \
 - **只支持 Streamable HTTP（仅 POST、JSON 响应）**：无 SSE、无 stdio、无本地 npm 客户端；仅支持本地 stdio 的旧客户端无法直接接入。`render_pdf` 默认 `stream` 返回 MCP embedded resource，不支持 embedded resource 的客户端需显式传 `output: "artifact"` 或使用批量任务。
 - **无 OAuth**：唯一鉴权是 PDFPost API Key；没有浏览器授权、动态客户端注册或 token 刷新流程。
 - **API Key 经过托管服务**：这是托管形态的信任边界；需在隐私/安全条款与官网上向用户说明 Key 仅在内存中转发、不持久化。
-- **上游 artifact 模式待实现（TODO）**：`POST /api/v1/render` 目前仅支持 `stream` 二进制直出；MCP 已支持 `output=stream`（默认，embedded PDF）与 `output=artifact`（临时 artifact URL）。待 `pdfpost-api` 按 [open_api.md §9](../architecture/apis/open_api.md) 落地 `output: "stream" | "artifact"`（已定：仅 `render`；artifact 24h / URL 15 分钟；preview 不支持）后，MCP 的 artifact 模式改为透传上游 `downloadUrl` 并删除 `PDFPOST_MCP_ARTIFACT_*`、`PDFPOST_MCP_PUBLIC_URL`、`/api/artifacts` 与 `artifact-store.ts`。
-- **artifact 本地存储（过渡期）**：非共享卷多副本或 serverless 环境下，`artifact` 模式的下载 URL 可能落到无文件的实例；生产建议共享卷或粘性路由。token 哈希随 sidecar 保存，进程重启不会使旧链接失效（只要文件保留），无需全局 secret。
+- **上游 artifact 模式**：`POST /api/v1/render` 的 `output: "artifact"` 返回上游 R2 artifact（成品 24h、预签名 URL 15 分钟；R2 未配置/写入失败返回 503）。MCP 只透传上游 `downloadUrl`，不保存 PDF、不托管下载 URL；若上游未配置 R2，可改用 `output: "stream"`。
 - **批量任务下载**：批量 ZIP 由 PDFPost R2 提供（15 分钟预签名、24 小时成品），MCP 不转存。
 - **工具输出无 `outputSchema`**：为保持与上游 DTO 演进兼容，仅返回 `structuredContent`；如后续需要严格输出契约，可按工具补充并锁定版本。
 - **上游契约漂移**：本仓库的请求字段与 `pdfpost-api` 当前实现对齐；上游新增字段/端点时需同步更新工具与测试。

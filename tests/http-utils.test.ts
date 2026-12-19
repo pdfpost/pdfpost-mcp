@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateCors,
   jsonHttpError,
-  resolvePublicUrl,
   withResponseHeaders,
 } from '../src/lib/mcp/http-utils';
 import { testConfig } from './helpers';
@@ -32,38 +31,6 @@ describe('evaluateCors', () => {
   it('allows any origin when configured with *', () => {
     const config = testConfig({ corsOrigins: ['*'] });
     expect(evaluateCors('https://any.example', config).allowed).toBe(true);
-  });
-});
-
-describe('resolvePublicUrl', () => {
-  it('prefers the configured public URL', () => {
-    const config = testConfig({ publicUrl: 'https://mcp.example.com/base' });
-    const request = new Request('http://internal:3001/api/mcp', { headers: { host: 'internal:3001' } });
-    expect(resolvePublicUrl(request, config)).toBe('https://mcp.example.com/base');
-  });
-
-  it('derives from Host and forwarded headers', () => {
-    const config = testConfig();
-    const direct = new Request('http://127.0.0.1:3001/api/mcp', {
-      headers: { host: '127.0.0.1:3001' },
-    });
-    expect(resolvePublicUrl(direct, config)).toBe('http://127.0.0.1:3001');
-
-    const proxied = new Request('http://internal:3001/api/mcp', {
-      headers: {
-        'x-forwarded-proto': 'https, http',
-        'x-forwarded-host': 'mcp.pdfpost.app, internal:3001',
-      },
-    });
-    expect(resolvePublicUrl(proxied, config)).toBe('https://mcp.pdfpost.app');
-  });
-
-  it('falls back to the request origin on a malformed host header', () => {
-    const config = testConfig();
-    const request = new Request('http://127.0.0.1:3001/api/mcp', {
-      headers: { host: 'evil.example/path?x=1' },
-    });
-    expect(resolvePublicUrl(request, config)).toBe('http://127.0.0.1:3001');
   });
 });
 

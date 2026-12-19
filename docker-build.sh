@@ -13,9 +13,8 @@ Usage: $(basename "$0") [image-name] [tag] [docker build args...]
   tag          default: v0.1
 
 Builds the PDFPost MCP server image. Runtime configuration (API base URL,
-public URL, artifact secret, CORS origins) is passed with \`docker run -e\`;
-the PDFPost API key is supplied per MCP request by clients, never baked into
-the image.
+CORS origins, request limits) is passed with \`docker run -e\`; the PDFPost
+API key is supplied per MCP request by clients, never baked into the image.
 
 Examples:
   ./$(basename "$0")
@@ -81,5 +80,4 @@ echo "==> built $IMAGE_NAME:$IMAGE_TAG"
 echo "Run:"
 echo "  docker run --rm -p ${CONTAINER_PORT}:${CONTAINER_PORT} \\"
 echo "    -e PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \\"
-echo "    -e PDFPOST_MCP_PUBLIC_URL=https://mcp.example.com \\"
 echo "    $IMAGE_NAME:$IMAGE_TAG"

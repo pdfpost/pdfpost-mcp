@@ -8,7 +8,6 @@ coverage
 .env.*
 !.env.example
 *.tsbuildinfo
-.artifacts
 docs
 tests
 scripts

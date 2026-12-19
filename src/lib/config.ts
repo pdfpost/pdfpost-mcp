@@ -1,9 +1,5 @@
-import os from 'node:os';
-import path from 'node:path';
-
 export const DEFAULT_API_BASE_URL = 'https://api.pdfpost.app/api/v1';
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 60_000;
-export const DEFAULT_ARTIFACT_TTL_SECONDS = 600;
 export const DEFAULT_MAX_BODY_BYTES = 36 * 1024 * 1024;
 
 export type EnvLike = Record<string, string | undefined>;
@@ -13,12 +9,6 @@ export interface AppConfig {
   apiBaseUrl: string;
   /** Timeout for one upstream HTTP request, in milliseconds. */
   upstreamTimeoutMs: number;
-  /** Explicit public origin for generated artifact URLs; derived from the request when unset. */
-  publicUrl?: string;
-  /** Directory holding short-lived rendered PDF artifacts for HTTP-mode downloads. */
-  artifactDir: string;
-  /** Lifetime of a rendered PDF artifact (and its download URL), in seconds. */
-  artifactTtlSeconds: number;
   /** Browser origins allowed to call the HTTP MCP endpoint. Empty means browser calls are rejected. */
   corsOrigins: string[];
   /** Maximum MCP request body size accepted by the HTTP transport. */
@@ -71,27 +61,6 @@ export function normalizeApiBaseUrl(raw: string | undefined): string {
   return `${url.origin}${pathname}`;
 }
 
-function normalizePublicUrl(raw: string | undefined): string | undefined {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return undefined;
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    throw new Error('PDFPOST_MCP_PUBLIC_URL must be a valid absolute http(s) URL.');
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('PDFPOST_MCP_PUBLIC_URL must use http or https.');
-  }
-  if (url.username || url.password) {
-    throw new Error('PDFPOST_MCP_PUBLIC_URL must not contain credentials.');
-  }
-  if (url.search || url.hash) {
-    throw new Error('PDFPOST_MCP_PUBLIC_URL must not contain a query string or fragment.');
-  }
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
-}
-
 function parseCorsOrigins(raw: string | undefined): string[] {
   return (raw ?? '')
     .split(',')
@@ -109,8 +78,6 @@ function parseCorsOrigins(raw: string | undefined): string[] {
 
 /** Builds runtime configuration from environment variables. */
 export function loadConfig(env: EnvLike = process.env): AppConfig {
-  const artifactDirRaw = env.PDFPOST_MCP_ARTIFACT_DIR?.trim();
-
   return {
     apiBaseUrl: normalizeApiBaseUrl(env.PDFPOST_API_BASE_URL),
     upstreamTimeoutMs: parseIntegerEnv(
@@ -119,15 +86,6 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
       DEFAULT_UPSTREAM_TIMEOUT_MS,
       5_000,
       600_000,
-    ),
-    publicUrl: normalizePublicUrl(env.PDFPOST_MCP_PUBLIC_URL),
-    artifactDir: artifactDirRaw || path.join(os.tmpdir(), 'pdfpost-mcp-artifacts'),
-    artifactTtlSeconds: parseIntegerEnv(
-      env,
-      'PDFPOST_MCP_ARTIFACT_TTL_SECONDS',
-      DEFAULT_ARTIFACT_TTL_SECONDS,
-      60,
-      86_400,
     ),
     corsOrigins: parseCorsOrigins(env.PDFPOST_MCP_CORS_ORIGINS),
     maxBodyBytes: parseIntegerEnv(env, 'PDFPOST_MCP_MAX_BODY_BYTES', DEFAULT_MAX_BODY_BYTES, 1024, 64 * 1024 * 1024),
@@ -144,19 +102,15 @@ function envFingerprint(env: EnvLike): string {
   return [
     env.PDFPOST_API_BASE_URL,
     env.PDFPOST_MCP_UPSTREAM_TIMEOUT_MS,
-    env.PDFPOST_MCP_PUBLIC_URL,
-    env.PDFPOST_MCP_ARTIFACT_DIR,
-    env.PDFPOST_MCP_ARTIFACT_TTL_SECONDS,
     env.PDFPOST_MCP_CORS_ORIGINS,
     env.PDFPOST_MCP_MAX_BODY_BYTES,
   ].join('\u0000');
 }
 
 /**
- * Process-wide config cache. The artifact signing secret must stay stable for
- * the lifetime of the process so download URLs created by one request remain
- * verifiable by the artifact route on a later request. In dev HMR the cache is
- * kept on `globalThis`; the fingerprint lets tests or env changes refresh it.
+ * Process-wide config cache so repeated requests reuse the parsed config. In
+ * dev HMR the cache is kept on `globalThis`; the fingerprint lets tests or env
+ * changes refresh it.
  */
 export function getConfig(env: EnvLike = process.env): AppConfig {
   const g = globalThis as ConfigGlobal;

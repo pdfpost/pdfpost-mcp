@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_API_BASE_URL,
-  DEFAULT_ARTIFACT_TTL_SECONDS,
   DEFAULT_MAX_BODY_BYTES,
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   getConfig,
@@ -49,44 +48,55 @@ describe('loadConfig', () => {
     const config = loadConfig({});
     expect(config.apiBaseUrl).toBe(DEFAULT_API_BASE_URL);
     expect(config.upstreamTimeoutMs).toBe(DEFAULT_UPSTREAM_TIMEOUT_MS);
-    expect(config.artifactTtlSeconds).toBe(DEFAULT_ARTIFACT_TTL_SECONDS);
     expect(config.maxBodyBytes).toBe(DEFAULT_MAX_BODY_BYTES);
     expect(config.corsOrigins).toEqual([]);
-    expect(config.publicUrl).toBeUndefined();
+    expect(Object.keys(config).sort()).toEqual([
+      'apiBaseUrl',
+      'corsOrigins',
+      'maxBodyBytes',
+      'upstreamTimeoutMs',
+    ]);
   });
 
-  it('reads env overrides and parses origins/kb', () => {
+  it('reads env overrides and parses origins', () => {
     const config = loadConfig({
       PDFPOST_API_BASE_URL: 'http://127.0.0.1:8080',
       PDFPOST_MCP_UPSTREAM_TIMEOUT_MS: '120000',
-      PDFPOST_MCP_PUBLIC_URL: 'https://mcp.example.com/base/',
-      PDFPOST_MCP_ARTIFACT_DIR: '/tmp/a',
-      PDFPOST_MCP_ARTIFACT_TTL_SECONDS: '120',
       PDFPOST_MCP_CORS_ORIGINS: 'https://allowed.example, http://localhost:3000',
       PDFPOST_MCP_MAX_BODY_BYTES: '1000000',
     });
     expect(config.apiBaseUrl).toBe('http://127.0.0.1:8080/api/v1');
     expect(config.upstreamTimeoutMs).toBe(120000);
-    expect(config.publicUrl).toBe('https://mcp.example.com/base');
-    expect(config.artifactDir).toBe('/tmp/a');
-    expect(config.artifactTtlSeconds).toBe(120);
     expect(config.corsOrigins).toEqual(['https://allowed.example', 'http://localhost:3000']);
     expect(config.maxBodyBytes).toBe(1000000);
+  });
+
+  it('exposes only the documented config keys (no artifact/public-URL configuration)', () => {
+    const config = loadConfig({
+      PDFPOST_MCP_UNKNOWN_LIMIT: '10',
+      UNRELATED_FLAG: 'true',
+    });
+    expect(config).not.toHaveProperty('publicUrl');
+    expect(config).not.toHaveProperty('artifactDir');
+    expect(config).not.toHaveProperty('artifactTtlSeconds');
+    expect(Object.keys(config).sort()).toEqual([
+      'apiBaseUrl',
+      'corsOrigins',
+      'maxBodyBytes',
+      'upstreamTimeoutMs',
+    ]);
   });
 
   it('ignores malformed integer env values and clamps out-of-range ones', () => {
     const config = loadConfig({
       PDFPOST_MCP_UPSTREAM_TIMEOUT_MS: 'soon',
-      PDFPOST_MCP_ARTIFACT_TTL_SECONDS: '5',
       PDFPOST_MCP_MAX_BODY_BYTES: '999999999',
     });
     expect(config.upstreamTimeoutMs).toBe(DEFAULT_UPSTREAM_TIMEOUT_MS);
-    expect(config.artifactTtlSeconds).toBe(DEFAULT_ARTIFACT_TTL_SECONDS);
     expect(config.maxBodyBytes).toBe(DEFAULT_MAX_BODY_BYTES);
   });
 
-  it('rejects invalid public URL or CORS origin entries', () => {
-    expect(() => loadConfig({ PDFPOST_MCP_PUBLIC_URL: 'not-a-url' })).toThrow(/PDFPOST_MCP_PUBLIC_URL/);
+  it('rejects invalid CORS origin entries', () => {
     expect(() => loadConfig({ PDFPOST_MCP_CORS_ORIGINS: 'not-an-origin' })).toThrow(/PDFPOST_MCP_CORS_ORIGINS/);
   });
 });

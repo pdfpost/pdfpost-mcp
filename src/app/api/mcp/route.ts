@@ -5,7 +5,6 @@ import { createToolContext } from '@/lib/mcp/context';
 import {
   evaluateCors,
   jsonHttpError,
-  resolvePublicUrl,
   withResponseHeaders,
 } from '@/lib/mcp/http-utils';
 import { createPdfpostMcpServer } from '@/lib/mcp/server';
@@ -64,11 +63,9 @@ export async function POST(request: Request): Promise<Response> {
     });
   }
 
-  const publicUrl = resolvePublicUrl(request, config);
   const ctx = createToolContext({
     apiKey: auth.key,
     config,
-    publicUrl,
     // Abort in-flight upstream calls when the HTTP client disconnects. MCP
     // cancellation notifications still arrive via the per-call extra.signal,
     // but in stateless mode they cannot be correlated across a new request.

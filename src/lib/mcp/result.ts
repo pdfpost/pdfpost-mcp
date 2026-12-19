@@ -132,6 +132,10 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
     case 'render_timeout':
     case 'render_failed':
       return 'The render failed or timed out upstream. Check the template/data and retry with an idempotencyKey if appropriate.';
+    case 'asset_storage_not_configured':
+      return 'The PDFPost API deployment has no artifact object storage configured. Use output="stream" (embedded PDF) or ask the operator to configure R2.';
+    case 'artifact_write_failed':
+      return 'PDFPost rendered the PDF but could not store the artifact; the quota reservation was released. Retry (prefer an idempotencyKey) or use output="stream".';
     default:
       if (status === 401) return 'Check the PDFPost API key.';
       if (status === 403) return 'The API key or plan is not permitted to perform this action.';

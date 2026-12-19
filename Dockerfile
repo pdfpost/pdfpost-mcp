@@ -30,13 +30,10 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3001 \
     HOSTNAME=0.0.0.0 \
-    PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1 \
-    PDFPOST_MCP_ARTIFACT_DIR=/tmp/pdfpost-mcp-artifacts
+    PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1
 
 RUN groupadd --system --gid 1001 nodejs \
-    && useradd --system --uid 1001 --gid nodejs nextjs \
-    && mkdir -p /tmp/pdfpost-mcp-artifacts \
-    && chown -R nextjs:nodejs /tmp/pdfpost-mcp-artifacts
+    && useradd --system --uid 1001 --gid nodejs nextjs
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static

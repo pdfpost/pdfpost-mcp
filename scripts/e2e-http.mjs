@@ -2,7 +2,7 @@
 // E2E smoke test: mock PDFPost upstream + built Next standalone HTTP MCP server. Run from pdfpost-mcp after `npm run build`: `node scripts/e2e-http.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -22,11 +22,21 @@ let slowAborted = false, slowStarted = false, markSlowStarted;
 const slowStartedPromise = new Promise((r) => { markSlowStarted = r; });
 let httpClient = null;
 const pass = (msg) => console.log(`PASS ${msg}`);
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const dead = (c) => !c || c.exitCode !== null || c.signalCode !== null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = (extra) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !k.startsWith('PDFPOST_') && k !== 'PORT' && k !== 'HOSTNAME')), ...extra });
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
+async function listTree(dir, base = dir) {
+  const out = [];
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return out; }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    out.push(path.relative(base, full));
+    if (entry.isDirectory()) out.push(...await listTree(full, base));
+  }
+  return out;
+}
 async function stopChild(c) { if (dead(c)) return;
   const closed = new Promise((r) => c.once('close', r));
   c.kill('SIGTERM'); await Promise.race([closed, sleep(3000)]);
@@ -79,10 +89,43 @@ async function startMock() {
     }
     if (r.method === 'POST' && r.path === '/api/v1/render') {
       renders += 1;
+      const requestId = `req-render-${renders}`;
+      const output = r.body?.output ?? 'stream';
+      const commonHeaders = {
+        'x-request-id': requestId, 'x-ratelimit-limit': '100', 'x-ratelimit-remaining': String(100 - renders), 'x-ratelimit-reset': '60',
+      };
+      if (output === 'artifact') {
+        const payload = {
+          requestId,
+          templateId: r.body?.templateId ?? null,
+          templateVersionId: VER,
+          downloadFilename: 'invoice-001.pdf',
+          artifactBytes: PDF.length,
+          pageCount: 2,
+          renderMs: 123,
+          billedPdf: 1,
+          idempotentReplay: false,
+          downloadUrl: `https://mock-r2.test/artifacts/temp/${WS}/render-${requestId}.pdf?X-Amz-Signature=mock-sig`,
+          downloadUrlExpiresInSecs: 900,
+          artifactExpiresAt: '2027-02-25T02:30:00Z',
+          artifactExpired: false,
+        };
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store, private',
+          'x-template-version-id': VER, 'x-render-ms': '123', 'x-page-count': '2', 'x-pdf-bytes': String(PDF.length), 'x-billed-pdf': '1',
+          ...commonHeaders,
+        });
+        res.end(JSON.stringify(payload));
+        return;
+      }
+      if (output !== 'stream') {
+        return json(400, { error: 'invalid_render_params', message: `Unsupported output: ${String(output)}` });
+      }
       res.writeHead(200, {
         'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="invoice-001.pdf"',
-        'x-request-id': `req-render-${renders}`, 'x-page-count': '2', 'x-render-ms': '123', 'x-billed-pdf': '1',
-        'x-template-version-id': VER, 'x-ratelimit-limit': '100', 'x-ratelimit-remaining': String(100 - renders), 'x-ratelimit-reset': '60',
+        'x-page-count': '2', 'x-render-ms': '123', 'x-billed-pdf': '1',
+        'x-template-version-id': VER, ...commonHeaders,
       });
       res.end(PDF); return;
     }
@@ -126,10 +169,9 @@ async function main() {
   const mockPort = await startMock(), upstream = `http://127.0.0.1:${mockPort}/api/v1`;
   pass(`mock upstream listening on 127.0.0.1:${mockPort}`);
   const port = await freePort(); baseUrl = `http://127.0.0.1:${port}`;
-  const artifactDir = path.join(tmp, 'artifacts');
   nextChild = spawn(process.execPath, [path.join(ROOT, '.next/standalone/server.js')], {
     cwd: ROOT,
-    env: env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_ARTIFACT_DIR: artifactDir, PDFPOST_MCP_PUBLIC_URL: baseUrl, PDFPOST_MCP_CORS_ORIGINS: ORIGIN, HOSTNAME: '127.0.0.1', PORT: String(port), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' }),
+    env: env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_CORS_ORIGINS: ORIGIN, HOSTNAME: '127.0.0.1', PORT: String(port), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', TMPDIR: tmp }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   nextChild.stdout.on('data', (d) => { nextLogs += d; });
@@ -139,7 +181,8 @@ async function main() {
   const raw = async (method, pathname, headers = {}) => { const res = await fetch(`${baseUrl}${pathname}`, { method, headers: { ...RAW_HEADERS, ...headers }, ...(method === 'POST' ? { body: INIT } : {}) }); return { status: res.status, headers: res.headers, text: await res.text() }; };
   const rawCases = [
     ['POST', '/api/mcp', {}, 401], ['POST', '/api/mcp', { authorization: 'Bearer not-a-ppk-key' }, 401], ['POST', '/api/mcp', { origin: 'https://evil.example', authorization: `Bearer ${KEY}` }, 403],
-    ['OPTIONS', '/api/mcp', { origin: ORIGIN, 'access-control-request-method': 'POST' }, 204], ['GET', '/api/mcp', {}, 405], ['POST', '/mcp', {}, 401]];
+    ['OPTIONS', '/api/mcp', { origin: ORIGIN, 'access-control-request-method': 'POST' }, 204], ['GET', '/api/mcp', {}, 405], ['POST', '/mcp', {}, 401],
+    ['GET', '/api/artifacts/0123456789abcdef0123456789abcdef?token=legacy', {}, 404]];
   for (const [method, pathname, headers, status] of rawCases) {
     const r = await raw(method, pathname, headers);
     assert.equal(r.status, status, `${method} ${pathname} -> ${status}`);
@@ -152,7 +195,7 @@ async function main() {
   assert.equal(allowedPost.headers.get('access-control-allow-origin'), ORIGIN, 'allowed-origin POST must echo CORS origin');
   const fallbackKey = await raw('POST', '/api/mcp', { 'x-pdfpost-api-key': KEY });
   assert.equal(fallbackKey.status, 200, 'X-PDFPost-API-Key fallback must authenticate');
-  pass('raw HTTP: 401+WWW-Authenticate, bad key 401, disallowed Origin 403, OPTIONS 204+CORS, allowed POST 200+CORS, fallback key 200, GET 405, /mcp alias');
+  pass('raw HTTP: 401+WWW-Authenticate, bad key 401, disallowed Origin 403, OPTIONS 204+CORS, allowed POST 200+CORS, fallback key 200, GET 405, /mcp alias, /api/artifacts 404');
   httpClient = new Client({ name: 'pdfpost-e2e-http', version: '1.0.0' });
   await httpClient.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${KEY}` } } }));
   const call = async (name, args = {}) => { const res = await httpClient.callTool({ name, arguments: args }); assert.notEqual(res.isError, true, `${name} returned isError`); return res; };
@@ -184,42 +227,51 @@ async function main() {
   assert.equal(sout.delivery, 'embedded_resource', 'stream default delivery mode');
   assert.equal(sout.downloadUrl, undefined, 'stream mode must not return a downloadUrl');
   assert.equal(sout.embeddedPdf, true, 'stream mode embedded flag');
+  assert.equal(sout.requestId, 'req-render-1', 'stream requestId'); assert.equal(sout.templateId, TPL, 'stream templateId');
+  assert.equal(sout.templateVersionId, VER, 'stream templateVersionId'); assert.equal(sout.pageCount, 2, 'stream pageCount');
+  assert.equal(sout.renderMs, 123, 'stream renderMs'); assert.equal(sout.pdfBytes, PDF.length, 'stream pdfBytes');
+  assert.equal(sout.billedPdf, 1, 'stream billedPdf'); assert.equal(sout.rateLimit.remaining, 99, 'stream rateLimit');
   assert.ok(!streamed.content.some((b) => b.type === 'resource_link'), 'stream mode must not emit resource_link');
   const sblock = streamed.content.find((b) => b.type === 'resource');
   assert.ok(sblock, 'stream mode must include an embedded resource block');
   assert.equal(sblock.resource.mimeType, 'application/pdf', 'stream embedded mimeType');
   assert.equal(sblock.resource.blob, PDF.toString('base64'), 'stream embedded base64 must match PDF bytes');
-  assert.match(String(sblock.resource.uri), /^urn:pdfpost:pdf:/, 'stream embedded resource uri');
+  assert.equal(sblock.resource.uri, 'urn:pdfpost:pdf:req-render-1', 'stream embedded resource uri');
   const streamReq = calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/render').at(-1);
-  assert.deepEqual(streamReq.body, { templateId: TPL, data }, 'stream upstream body');
+  assert.deepEqual(streamReq.body, { templateId: TPL, data, output: 'stream' }, 'stream upstream body includes output');
   assert.equal(streamReq.headers['idempotency-key'], undefined, 'stream request has no Idempotency-Key');
-  pass('MCP HTTP: render_pdf default stream -> embedded application/pdf resource; no artifact URL');
+  pass('MCP HTTP: render_pdf default stream -> output="stream", embedded application/pdf resource; no URL');
   const rendered = await call('render_pdf', { templateId: TPL, data, output: 'artifact', idempotencyKey: 'idem-e2e-render-1' });
   const out = rendered.structuredContent;
-  assert.equal(out.delivery, 'download_url', 'delivery mode');
-  assert.match(out.downloadUrl, new RegExp(`^${esc(baseUrl)}/api/artifacts/[a-f0-9]{32}\\?token=`), 'downloadUrl shape');
-  assert.equal(out.filename, 'invoice-001.pdf', 'filename from Content-Disposition');
-  assert.equal(out.templateVersionId, VER, 'templateVersionId'); assert.equal(out.pageCount, 2, 'pageCount');
-  assert.equal(out.renderMs, 123, 'renderMs'); assert.equal(out.billedPdf, 1, 'billedPdf'); assert.equal(out.pdfBytes, PDF.length, 'pdfBytes');
-  assert.ok(rendered.content.some((b) => b.type === 'resource_link' && b.uri === out.downloadUrl && b.mimeType === 'application/pdf'), 'resource_link block');
+  const artifactKeys = ['requestId', 'templateId', 'templateVersionId', 'downloadFilename', 'artifactBytes', 'pageCount', 'renderMs', 'billedPdf', 'idempotentReplay', 'downloadUrl', 'downloadUrlExpiresInSecs', 'artifactExpiresAt', 'artifactExpired'];
+  assert.deepEqual(Object.keys(out).sort(), [...artifactKeys].sort(), 'structuredContent must preserve upstream JSON keys exactly');
+  assert.equal(out.requestId, 'req-render-2', 'artifact requestId from upstream');
+  assert.equal(out.templateId, TPL, 'artifact templateId from upstream');
+  assert.equal(out.templateVersionId, VER, 'artifact templateVersionId from upstream');
+  assert.equal(out.downloadFilename, 'invoice-001.pdf', 'downloadFilename from upstream');
+  assert.equal(out.artifactBytes, PDF.length, 'artifactBytes from upstream');
+  assert.equal(out.pageCount, 2, 'pageCount from upstream'); assert.equal(out.renderMs, 123, 'renderMs from upstream');
+  assert.equal(out.billedPdf, 1, 'billedPdf from upstream'); assert.equal(out.idempotentReplay, false, 'idempotentReplay from upstream');
+  assert.equal(out.downloadUrlExpiresInSecs, 900, 'downloadUrlExpiresInSecs from upstream');
+  assert.equal(out.artifactExpiresAt, '2027-02-25T02:30:00Z', 'artifactExpiresAt from upstream');
+  assert.equal(out.artifactExpired, false, 'artifactExpired from upstream');
+  assert.equal(out.downloadUrl, `https://mock-r2.test/artifacts/temp/${WS}/render-req-render-2.pdf?X-Amz-Signature=mock-sig`, 'upstream R2 downloadUrl passed through unchanged');
+  assert.ok(!String(out.downloadUrl).includes(baseUrl), 'artifact downloadUrl must be upstream R2, not MCP-hosted');
+  assert.equal(out.delivery, undefined, 'artifact mode must not invent a local delivery field');
+  assert.equal(out.embeddedPdf, undefined, 'artifact mode must not invent an embeddedPdf field');
+  assert.equal(out.pdfBytes, undefined, 'artifact mode must not invent a pdfBytes field');
+  assert.ok(!rendered.content.some((b) => b.type === 'resource'), 'artifact mode must not embed the PDF');
+  const link = rendered.content.find((b) => b.type === 'resource_link');
+  assert.ok(link, 'artifact result must include a resource_link block');
+  assert.equal(link.uri, out.downloadUrl, 'resource_link uri must be the upstream downloadUrl');
+  assert.equal(link.name, out.downloadFilename, 'resource_link name must be upstream downloadFilename');
+  assert.equal(link.mimeType, 'application/pdf', 'resource_link mimeType');
+  assert.equal(link.size, out.artifactBytes, 'resource_link size must be artifactBytes');
   const renderReq = calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/render').at(-1);
-  assert.deepEqual(renderReq.body, { templateId: TPL, data }, 'render upstream body');
+  assert.deepEqual(renderReq.body, { templateId: TPL, data, output: 'artifact' }, 'artifact upstream body includes output');
   assert.equal(renderReq.headers['idempotency-key'], 'idem-e2e-render-1', 'Idempotency-Key forwarding');
-  assert.equal(renderReq.headers.accept, 'application/pdf', 'render Accept header');
-  const dl = await fetch(out.downloadUrl); // deliberately no Authorization header
-  assert.equal(dl.status, 200, 'artifact download must be 200'); assert.match(dl.headers.get('content-type') ?? '', /^application\/pdf\b/i, 'artifact content-type');
-  assert.deepEqual(Buffer.from(await dl.arrayBuffer()), PDF, 'artifact bytes must equal upstream PDF');
-  const hd = await fetch(out.downloadUrl, { method: 'HEAD' });
-  assert.equal(hd.status, 200, 'artifact HEAD must be 200'); await hd.text();
-  const badUrl = new URL(out.downloadUrl); const tok = badUrl.searchParams.get('token');
-  assert.ok(tok && tok.length > 1, 'artifact token present'); badUrl.searchParams.set('token', `${tok.slice(0, -1)}${tok.endsWith('A') ? 'B' : 'A'}`);
-  const badRes = await fetch(badUrl); assert.equal(badRes.status, 404, 'tampered artifact token must be 404'); await badRes.text();
-  pass('MCP HTTP: render_pdf -> download 200 exact PDF bytes, HEAD 200, tampered token 404');
-  const emb = await call('render_pdf', { templateId: TPL, data, output: 'artifact', includePdfBase64: true });
-  const block = emb.content.find((b) => b.type === 'resource');
-  assert.ok(block, 'includePdfBase64 must add an embedded resource block'); assert.equal(block.resource.mimeType, 'application/pdf', 'embedded mimeType');
-  assert.equal(block.resource.blob, PDF.toString('base64'), 'embedded base64 must match PDF bytes'); assert.equal(emb.structuredContent.embeddedPdf, true, 'embeddedPdf flag');
-  pass('MCP HTTP: render_pdf includePdfBase64 -> embedded application/pdf resource matches bytes');
+  assert.equal(renderReq.headers.accept, 'application/json', 'artifact Accept header');
+  pass('MCP HTTP: render_pdf artifact -> upstream R2 downloadUrl + resource_link pass-through; no MCP-hosted URL');
   const slowAbort = new AbortController();
   const slowCall = fetch(`${baseUrl}/api/mcp`, {
     method: 'POST',
@@ -242,6 +294,10 @@ async function main() {
   assert.equal(delivered.jobId, 'job_deliver_e2e', 'deliver jobId');
   assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');
   pass('MCP HTTP: render_pdf_batch + deliver_email -> 202 job responses');
+  const localState = await listTree(tmp);
+  assert.ok(!localState.some((p) => /\.pdf$/i.test(p)), `no local PDF may be written (found: ${localState.join(', ')})`);
+  assert.ok(!localState.some((p) => p.includes('pdfpost-mcp-artifacts')), 'no local artifact directory may be created');
+  pass('MCP HTTP: no local PDF/artifact state written under TMPDIR');
   assertUpstream();
 }
 let exitCode = 0; try { await main(); pass('ALL E2E ASSERTIONS PASSED'); } catch (e) {

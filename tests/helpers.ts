@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import type { AppConfig } from '../src/lib/config';
 import { loadConfig } from '../src/lib/config';
 
@@ -88,19 +85,10 @@ export function mockFetch(responder: FetchResponder | Response): {
   return { fetchImpl, calls };
 }
 
-export async function makeTempDir(prefix = 'pdfpost-mcp-test-'): Promise<string> {
-  return mkdtemp(path.join(os.tmpdir(), prefix));
-}
-
-export async function removeTempDir(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
-}
-
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     ...loadConfig({
       PDFPOST_API_BASE_URL: 'http://upstream.test/api/v1',
-      PDFPOST_MCP_ARTIFACT_DIR: path.join(os.tmpdir(), 'pdfpost-mcp-test-artifacts-unused'),
     }),
     ...overrides,
   };
