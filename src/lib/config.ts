@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -18,12 +17,8 @@ export interface AppConfig {
   publicUrl?: string;
   /** Directory holding short-lived rendered PDF artifacts for HTTP-mode downloads. */
   artifactDir: string;
-  /** Lifetime of a rendered PDF artifact URL, in seconds. */
+  /** Lifetime of a rendered PDF artifact (and its download URL), in seconds. */
   artifactTtlSeconds: number;
-  /** HMAC secret used to sign artifact download URLs. */
-  artifactSecret: string;
-  /** True when `artifactSecret` was generated for this process (not configured). */
-  artifactSecretIsEphemeral: boolean;
   /** Browser origins allowed to call the HTTP MCP endpoint. Empty means browser calls are rejected. */
   corsOrigins: string[];
   /** Maximum MCP request body size accepted by the HTTP transport. */
@@ -114,7 +109,6 @@ function parseCorsOrigins(raw: string | undefined): string[] {
 
 /** Builds runtime configuration from environment variables. */
 export function loadConfig(env: EnvLike = process.env): AppConfig {
-  const explicitSecret = env.PDFPOST_MCP_ARTIFACT_SECRET?.trim();
   const artifactDirRaw = env.PDFPOST_MCP_ARTIFACT_DIR?.trim();
 
   return {
@@ -135,8 +129,6 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
       60,
       86_400,
     ),
-    artifactSecret: explicitSecret || randomBytes(32).toString('hex'),
-    artifactSecretIsEphemeral: !explicitSecret,
     corsOrigins: parseCorsOrigins(env.PDFPOST_MCP_CORS_ORIGINS),
     maxBodyBytes: parseIntegerEnv(env, 'PDFPOST_MCP_MAX_BODY_BYTES', DEFAULT_MAX_BODY_BYTES, 1024, 64 * 1024 * 1024),
   };
@@ -155,7 +147,6 @@ function envFingerprint(env: EnvLike): string {
     env.PDFPOST_MCP_PUBLIC_URL,
     env.PDFPOST_MCP_ARTIFACT_DIR,
     env.PDFPOST_MCP_ARTIFACT_TTL_SECONDS,
-    env.PDFPOST_MCP_ARTIFACT_SECRET,
     env.PDFPOST_MCP_CORS_ORIGINS,
     env.PDFPOST_MCP_MAX_BODY_BYTES,
   ].join('\u0000');

@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function notFound(): Response {
-  return new Response(JSON.stringify({ error: 'not_found', message: 'Artifact not found or its signed link has expired.' }), {
+  return new Response(JSON.stringify({ error: 'not_found', message: 'Artifact not found or its download link has expired.' }), {
     status: 404,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -51,9 +51,10 @@ async function resolveArtifact(request: Request, id: string): Promise<{ ok: true
 }
 
 /**
- * Signed, expiring download endpoint for PDFs produced by `render_pdf` in
- * HTTP mode. The random id plus HMAC token in the URL is the capability; no
- * PDFPost API key is accepted or required here.
+ * Expiring download endpoint for PDFs produced by `render_pdf` with
+ * `output="artifact"`. The random id plus random token in the URL is the
+ * capability (verified against a SHA-256 hash stored in the artifact sidecar);
+ * no PDFPost API key is accepted or required here.
  */
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await context.params;

@@ -52,8 +52,6 @@ describe('loadConfig', () => {
     expect(config.artifactTtlSeconds).toBe(DEFAULT_ARTIFACT_TTL_SECONDS);
     expect(config.maxBodyBytes).toBe(DEFAULT_MAX_BODY_BYTES);
     expect(config.corsOrigins).toEqual([]);
-    expect(config.artifactSecretIsEphemeral).toBe(true);
-    expect(config.artifactSecret).toMatch(/^[a-f0-9]{64}$/);
     expect(config.publicUrl).toBeUndefined();
   });
 
@@ -64,7 +62,6 @@ describe('loadConfig', () => {
       PDFPOST_MCP_PUBLIC_URL: 'https://mcp.example.com/base/',
       PDFPOST_MCP_ARTIFACT_DIR: '/tmp/a',
       PDFPOST_MCP_ARTIFACT_TTL_SECONDS: '120',
-      PDFPOST_MCP_ARTIFACT_SECRET: 'secret-value',
       PDFPOST_MCP_CORS_ORIGINS: 'https://allowed.example, http://localhost:3000',
       PDFPOST_MCP_MAX_BODY_BYTES: '1000000',
     });
@@ -73,8 +70,6 @@ describe('loadConfig', () => {
     expect(config.publicUrl).toBe('https://mcp.example.com/base');
     expect(config.artifactDir).toBe('/tmp/a');
     expect(config.artifactTtlSeconds).toBe(120);
-    expect(config.artifactSecret).toBe('secret-value');
-    expect(config.artifactSecretIsEphemeral).toBe(false);
     expect(config.corsOrigins).toEqual(['https://allowed.example', 'http://localhost:3000']);
     expect(config.maxBodyBytes).toBe(1000000);
   });
@@ -97,12 +92,11 @@ describe('loadConfig', () => {
 });
 
 describe('getConfig cache', () => {
-  it('keeps the ephemeral artifact secret stable across requests', () => {
+  it('keeps the cached config stable across requests', () => {
     resetConfigCache();
     const first = getConfig({});
     const second = getConfig({});
     expect(second).toBe(first);
-    expect(second.artifactSecret).toBe(first.artifactSecret);
   });
 
   it('refreshes when the relevant env changes', () => {

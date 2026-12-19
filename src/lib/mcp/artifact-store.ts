@@ -1,15 +1,21 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AppConfig } from '../config';
 
 /**
- * Short-lived rendered PDF artifacts for the HTTP transport.
+ * Short-lived rendered PDF artifacts for the hosted HTTP transport.
  *
  * The upstream `POST /api/v1/render` currently returns a PDF body directly and
- * does not provide a download URL. MCP tool results are JSON/text oriented, and
- * many harnesses cannot use embedded binary resources, so the MCP server stores
- * the PDF under a random id and returns a short-lived HMAC-signed download URL.
+ * does not provide a download URL. MCP tool results are JSON/text oriented, so
+ * `render_pdf` with `output: "artifact"` stores the PDF under a random id and
+ * returns a short-lived download URL.
+ *
+ * Security model (no global signing secret):
+ * - artifact id: 128-bit random hex;
+ * - download token: 256-bit random base64url, stored only as a SHA-256 hash in
+ *   the sidecar file next to the PDF;
+ * - download links are verified against the stored hash and the sidecar expiry.
  *
  * TODO(open-api): this is an interim compatibility layer. When the Open API
  * adds the planned `stream | artifact` output mode (see
@@ -22,6 +28,7 @@ import type { AppConfig } from '../config';
  */
 
 const ARTIFACT_ID_PATTERN = /^[a-f0-9]{32}$/;
+const ARTIFACT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const LAST_CLEANUP_GLOBAL_KEY = '__pdfpostMcpLastArtifactCleanup__';
 
 type CleanupGlobal = typeof globalThis & { [LAST_CLEANUP_GLOBAL_KEY]?: number };
@@ -47,6 +54,8 @@ interface ArtifactSidecar {
   filename: string;
   createdAt: string;
   expiresAtEpoch: number;
+  /** SHA-256 hex of the download token; the token itself is never written to disk. */
+  tokenHash: string;
 }
 
 /** Limits a filename to a safe single path segment for Content-Disposition and disk storage. */
@@ -63,27 +72,15 @@ export function sanitizePdfFilename(raw: string | undefined, fallback = 'documen
   return `${withExt.slice(0, 135)}.pdf`;
 }
 
-function encodeBase64Url(input: Buffer): string {
-  return input.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
-function signArtifactToken(id: string, expiresAtEpoch: number, secret: string): string {
-  const mac = createHmac('sha256', secret).update(`${id}:${expiresAtEpoch}`).digest();
-  return encodeBase64Url(mac);
-}
-
-function verifyArtifactToken(id: string, token: string, secret: string, nowEpoch: number): number | null {
-  const match = /^(\d{1,12})\.([A-Za-z0-9_-]{43})$/.exec(token);
-  if (!match?.[1] || !match[2]) return null;
-  const expiresAtEpoch = Number(match[1]);
-  if (!Number.isSafeInteger(expiresAtEpoch) || expiresAtEpoch <= nowEpoch) return null;
-  const expected = signArtifactToken(id, expiresAtEpoch, secret);
-  const actual = match[2];
-  const expectedBuf = Buffer.from(expected);
-  const actualBuf = Buffer.from(actual);
-  if (expectedBuf.length !== actualBuf.length) return null;
-  if (!timingSafeEqual(expectedBuf, actualBuf)) return null;
-  return expiresAtEpoch;
+function verifyTokenHash(token: string, expectedHex: string): boolean {
+  if (!/^[a-f0-9]{64}$/.test(expectedHex)) return false;
+  const actual = Buffer.from(hashToken(token), 'hex');
+  const expected = Buffer.from(expectedHex, 'hex');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 function artifactPaths(dir: string, id: string): { pdf: string; meta: string } {
@@ -120,7 +117,7 @@ async function cleanupExpiredArtifacts(dir: string, nowEpoch: number): Promise<v
   }
 }
 
-/** Stores a rendered PDF and returns its signed, expiring download URL. */
+/** Stores a rendered PDF and returns its random, expiring download URL. */
 export async function createArtifact(
   config: AppConfig,
   publicUrl: string,
@@ -128,10 +125,10 @@ export async function createArtifact(
   rawFilename: string,
 ): Promise<ArtifactCreated> {
   const id = randomBytes(16).toString('hex');
+  const token = randomBytes(32).toString('base64url');
   const filename = sanitizePdfFilename(rawFilename);
   const nowEpoch = Math.floor(Date.now() / 1000);
   const expiresAtEpoch = nowEpoch + config.artifactTtlSeconds;
-  const token = `${expiresAtEpoch}.${signArtifactToken(id, expiresAtEpoch, config.artifactSecret)}`;
   const dir = path.resolve(config.artifactDir);
   const paths = artifactPaths(dir, id);
 
@@ -141,6 +138,7 @@ export async function createArtifact(
     filename,
     createdAt: new Date(nowEpoch * 1000).toISOString(),
     expiresAtEpoch,
+    tokenHash: hashToken(token),
   };
   // Write the PDF first so a reader never sees metadata without content.
   await writeFile(/* turbopackIgnore: true */ paths.pdf, bytes, { mode: 0o600 });
@@ -159,31 +157,36 @@ export async function createArtifact(
   };
 }
 
-/** Reads an artifact after verifying its id shape, HMAC token, and expiry. */
+/** Reads an artifact after verifying its id shape, random token hash, and expiry. */
 export async function readArtifact(
   config: AppConfig,
   id: string,
   token: string | null,
 ): Promise<ArtifactData | null> {
-  if (!ARTIFACT_ID_PATTERN.test(id) || !token) return null;
+  if (!ARTIFACT_ID_PATTERN.test(id) || !token || !ARTIFACT_TOKEN_PATTERN.test(token)) return null;
   const nowEpoch = Math.floor(Date.now() / 1000);
-  const expiresAtEpoch = verifyArtifactToken(id, token, config.artifactSecret, nowEpoch);
-  if (expiresAtEpoch === null) return null;
-
   const dir = path.resolve(config.artifactDir);
   const paths = artifactPaths(dir, id);
+
   try {
-    const [sidecarRaw, bytes] = await Promise.all([
-      readFile(/* turbopackIgnore: true */ paths.meta, 'utf8'),
-      readFile(/* turbopackIgnore: true */ paths.pdf),
-    ]);
+    const sidecarRaw = await readFile(/* turbopackIgnore: true */ paths.meta, 'utf8');
     const sidecar = JSON.parse(sidecarRaw) as Partial<ArtifactSidecar>;
-    const filename = sanitizePdfFilename(sidecar.filename);
+    if (
+      sidecar.id !== id ||
+      typeof sidecar.expiresAtEpoch !== 'number' ||
+      sidecar.expiresAtEpoch <= nowEpoch ||
+      typeof sidecar.tokenHash !== 'string' ||
+      !verifyTokenHash(token, sidecar.tokenHash)
+    ) {
+      return null;
+    }
+
+    const bytes = await readFile(/* turbopackIgnore: true */ paths.pdf);
     return {
       id,
-      filename,
+      filename: sanitizePdfFilename(sidecar.filename),
       bytes: new Uint8Array(bytes),
-      expiresAtEpoch,
+      expiresAtEpoch: sidecar.expiresAtEpoch,
     };
   } catch {
     return null;

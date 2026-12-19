@@ -2,7 +2,6 @@
 // E2E smoke test: mock PDFPost upstream + built Next standalone HTTP MCP server. Run from pdfpost-mcp after `npm run build`: `node scripts/e2e-http.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
@@ -130,7 +129,7 @@ async function main() {
   const artifactDir = path.join(tmp, 'artifacts');
   nextChild = spawn(process.execPath, [path.join(ROOT, '.next/standalone/server.js')], {
     cwd: ROOT,
-    env: env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_ARTIFACT_DIR: artifactDir, PDFPOST_MCP_PUBLIC_URL: baseUrl, PDFPOST_MCP_ARTIFACT_SECRET: randomBytes(32).toString('hex'), PDFPOST_MCP_CORS_ORIGINS: ORIGIN, HOSTNAME: '127.0.0.1', PORT: String(port), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' }),
+    env: env({ PDFPOST_API_BASE_URL: upstream, PDFPOST_MCP_ARTIFACT_DIR: artifactDir, PDFPOST_MCP_PUBLIC_URL: baseUrl, PDFPOST_MCP_CORS_ORIGINS: ORIGIN, HOSTNAME: '127.0.0.1', PORT: String(port), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   nextChild.stdout.on('data', (d) => { nextLogs += d; });
@@ -180,7 +179,22 @@ async function main() {
   assert.equal(forbidden.structuredContent.requiredScope, 'templates:read', 'requiredScope');
   assert.ok(calls.some((c) => c.method === 'GET' && c.path === '/api/v1/templates/FORBIDDEN'), 'mock saw GET /templates/FORBIDDEN');
   pass('MCP HTTP: get_pdf_template FORBIDDEN -> isError, insufficient_scope, requiredScope, HTTP 403');
-  const rendered = await call('render_pdf', { templateId: TPL, data, idempotencyKey: 'idem-e2e-render-1' });
+  const streamed = await call('render_pdf', { templateId: TPL, data });
+  const sout = streamed.structuredContent;
+  assert.equal(sout.delivery, 'embedded_resource', 'stream default delivery mode');
+  assert.equal(sout.downloadUrl, undefined, 'stream mode must not return a downloadUrl');
+  assert.equal(sout.embeddedPdf, true, 'stream mode embedded flag');
+  assert.ok(!streamed.content.some((b) => b.type === 'resource_link'), 'stream mode must not emit resource_link');
+  const sblock = streamed.content.find((b) => b.type === 'resource');
+  assert.ok(sblock, 'stream mode must include an embedded resource block');
+  assert.equal(sblock.resource.mimeType, 'application/pdf', 'stream embedded mimeType');
+  assert.equal(sblock.resource.blob, PDF.toString('base64'), 'stream embedded base64 must match PDF bytes');
+  assert.match(String(sblock.resource.uri), /^urn:pdfpost:pdf:/, 'stream embedded resource uri');
+  const streamReq = calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/render').at(-1);
+  assert.deepEqual(streamReq.body, { templateId: TPL, data }, 'stream upstream body');
+  assert.equal(streamReq.headers['idempotency-key'], undefined, 'stream request has no Idempotency-Key');
+  pass('MCP HTTP: render_pdf default stream -> embedded application/pdf resource; no artifact URL');
+  const rendered = await call('render_pdf', { templateId: TPL, data, output: 'artifact', idempotencyKey: 'idem-e2e-render-1' });
   const out = rendered.structuredContent;
   assert.equal(out.delivery, 'download_url', 'delivery mode');
   assert.match(out.downloadUrl, new RegExp(`^${esc(baseUrl)}/api/artifacts/[a-f0-9]{32}\\?token=`), 'downloadUrl shape');
@@ -193,7 +207,7 @@ async function main() {
   assert.equal(renderReq.headers['idempotency-key'], 'idem-e2e-render-1', 'Idempotency-Key forwarding');
   assert.equal(renderReq.headers.accept, 'application/pdf', 'render Accept header');
   const dl = await fetch(out.downloadUrl); // deliberately no Authorization header
-  assert.equal(dl.status, 200, 'signed artifact download must be 200'); assert.match(dl.headers.get('content-type') ?? '', /^application\/pdf\b/i, 'artifact content-type');
+  assert.equal(dl.status, 200, 'artifact download must be 200'); assert.match(dl.headers.get('content-type') ?? '', /^application\/pdf\b/i, 'artifact content-type');
   assert.deepEqual(Buffer.from(await dl.arrayBuffer()), PDF, 'artifact bytes must equal upstream PDF');
   const hd = await fetch(out.downloadUrl, { method: 'HEAD' });
   assert.equal(hd.status, 200, 'artifact HEAD must be 200'); await hd.text();
@@ -201,7 +215,7 @@ async function main() {
   assert.ok(tok && tok.length > 1, 'artifact token present'); badUrl.searchParams.set('token', `${tok.slice(0, -1)}${tok.endsWith('A') ? 'B' : 'A'}`);
   const badRes = await fetch(badUrl); assert.equal(badRes.status, 404, 'tampered artifact token must be 404'); await badRes.text();
   pass('MCP HTTP: render_pdf -> download 200 exact PDF bytes, HEAD 200, tampered token 404');
-  const emb = await call('render_pdf', { templateId: TPL, data, includePdfBase64: true });
+  const emb = await call('render_pdf', { templateId: TPL, data, output: 'artifact', includePdfBase64: true });
   const block = emb.content.find((b) => b.type === 'resource');
   assert.ok(block, 'includePdfBase64 must add an embedded resource block'); assert.equal(block.resource.mimeType, 'application/pdf', 'embedded mimeType');
   assert.equal(block.resource.blob, PDF.toString('base64'), 'embedded base64 must match PDF bytes'); assert.equal(emb.structuredContent.embeddedPdf, true, 'embeddedPdf flag');

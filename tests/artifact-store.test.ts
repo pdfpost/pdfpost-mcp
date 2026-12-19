@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -47,6 +47,11 @@ describe('artifact store', () => {
       new RegExp(`^http://127\\.0\\.0\\.1:3001/api/artifacts/${created.id}\\?token=`),
     );
     expect(created.expiresAtEpoch).toBeGreaterThan(Math.floor(Date.now() / 1000));
+
+    expect(created.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const sidecarRaw = await readFile(path.join(dir, `${created.id}.json`), 'utf8');
+    expect(sidecarRaw).not.toContain(created.token);
+    expect((JSON.parse(sidecarRaw) as { tokenHash?: string }).tokenHash).toMatch(/^[a-f0-9]{64}$/);
 
     const read = await readArtifact(config, created.id, created.token);
     expect(read).not.toBeNull();
@@ -97,6 +102,15 @@ describe('artifact store', () => {
     // The old sidecar is gone; even a still-unexpired token cannot resolve it.
     await expect(stat(path.join(dir, `${old.id}.json`))).rejects.toThrow();
     expect(await readArtifact(config, old.id, old.token)).toBeNull();
+  });
+
+  it('verifies links from a new config instance using only the shared artifact directory (no process secret)', async () => {
+    const writer = testConfig({ artifactDir: dir, artifactTtlSeconds: 300 });
+    const created = await createArtifact(writer, 'http://localhost:3001', PDF_BYTES, 'shared.pdf');
+    const reader = testConfig({ artifactDir: dir, artifactTtlSeconds: 300 });
+    const read = await readArtifact(reader, created.id, created.token);
+    expect(read?.bytes).toEqual(PDF_BYTES);
+    expect(read?.filename).toBe('shared.pdf');
   });
 
   it('uses unique random ids for identical PDFs', async () => {
