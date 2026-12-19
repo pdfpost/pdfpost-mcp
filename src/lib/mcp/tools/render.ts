@@ -1,0 +1,223 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import type { ToolContext } from '../context';
+import { jsonResult, runTool } from '../result';
+import {
+  batchTokenSchema,
+  idempotencyKeySchema,
+  jsonObjectSchema,
+  pdfVersionIdSchema,
+  readAnnotations,
+  templateIdSchema,
+  writeAnnotations,
+} from './shared';
+import { deliverRenderedPdf, preflightRenderOutput } from './render-output';
+
+export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
+  server.registerTool(
+    'validate_render',
+    {
+      title: 'Validate PDF render data',
+      description:
+        'Dry-run validate render data against an enabled PDF template with a published active version (`render` or `templates:read`). Consumes zero quota and writes no audit log; checks the closed inputSchema, computed formulas, bindings, and remote image counts. Use this before render_pdf or render_pdf_batch. templateId must refer to an enabled template.',
+      inputSchema: z
+        .object({
+          templateId: templateIdSchema,
+          versionId: pdfVersionIdSchema
+            .optional()
+            .describe('Optional published version id; defaults to the template active version.'),
+          batchToken: batchTokenSchema.optional(),
+          data: z
+            .union([jsonObjectSchema, z.array(jsonObjectSchema).min(1)])
+            .describe('One render-data object, or a non-empty array of objects for batch validation.'),
+          strict: z
+            .boolean()
+            .optional()
+            .describe('When true, reject unknown fields (strict mode); defaults to false.'),
+        })
+        .strict(),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async (args, extra) =>
+      runTool('validate_render', async () => {
+        const res = await ctx.api.requestJson('POST', '/validate', {
+          body: {
+            templateId: args.templateId,
+            versionId: args.versionId,
+            batchToken: args.batchToken,
+            data: args.data,
+            strict: args.strict,
+          },
+          signal: extra.signal,
+        });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'create_render_batch_token',
+    {
+      title: 'Create temporary WebP upload slots',
+      description:
+        'Create short-lived signed PUT upload slots for temporary WebP images (`render`). Only image/webp is accepted, 1..524288 bytes per file, up to 200 images per batch (60 token requests/min/workspace). Upload bytes to each slot uploadUrl with the exact requiredHeaders, then pass batchToken plus asset keys (tmp:{batchId}/{fileId}.webp) in render data. Requires the API deployment to have R2 temporary asset storage configured.',
+      inputSchema: z
+        .object({
+          existingBatchToken: z
+            .string()
+            .min(1)
+            .max(8192)
+            .optional()
+            .describe('Optional existing batchToken to append more upload slots to the same batch.'),
+          files: z
+            .array(
+              z
+                .object({
+                  clientRef: z
+                    .string()
+                    .min(1)
+                    .max(120)
+                    .describe('Caller-defined reference used to map the returned slot back to your image.'),
+                  contentType: z.literal('image/webp').describe('Only image/webp is accepted on the Open API.'),
+                  contentLength: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(524288)
+                    .describe('Exact byte length of the WebP file, 1..524288.'),
+                })
+                .strict(),
+            )
+            .min(1)
+            .max(200)
+            .describe('Files to upload, 1..200 entries.'),
+        })
+        .strict(),
+      annotations: writeAnnotations(false),
+    },
+    async (args, extra) =>
+      runTool('create_render_batch_token', async () => {
+        const res = await ctx.api.requestJson('POST', '/render/batch-token', {
+          body: {
+            existingBatchToken: args.existingBatchToken,
+            files: args.files,
+          },
+          signal: extra.signal,
+        });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'render_pdf',
+    {
+      title: 'Render PDF (synchronous)',
+      description:
+        'Synchronously render one PDF from an enabled PDF template with a published active version (`render`; consumes 1 PDF quota). data must be a single object matching the template inputSchema; run validate_render first. The PDF is delivered as a short-lived signed downloadUrl on the HTTP server (plus a resource_link), or saved to a local file in stdio mode (savePath or the output directory). Optional idempotencyKey (24h) makes retries safe. Returns metadata incl. pageCount, renderMs, billedPdf, requestId.',
+      inputSchema: z
+        .object({
+          templateId: templateIdSchema,
+          versionId: pdfVersionIdSchema
+            .optional()
+            .describe('Optional published version id; defaults to the template active version. Drafts are rejected.'),
+          batchToken: batchTokenSchema.optional(),
+          data: jsonObjectSchema.describe('Single render-data object; must match the template closed inputSchema.'),
+          filename: z
+            .string()
+            .max(160)
+            .optional()
+            .describe('Optional output filename (without path); defaults to the template-derived name.'),
+          idempotencyKey: idempotencyKeySchema.optional(),
+          savePath: z
+            .string()
+            .min(1)
+            .max(1024)
+            .optional()
+            .describe(
+              'Optional local PDF path. In stdio mode relative paths resolve under the output directory (absolute paths are allowed). In HTTP mode it is rejected unless the server operator enables PDFPOST_MCP_ALLOW_LOCAL_SAVE=1, and it must resolve to a file inside the configured output directory.',
+            ),
+          includePdfBase64: z
+            .boolean()
+            .optional()
+            .describe('When true, also attach the PDF as an MCP embedded resource (base64); may be large. Default false.'),
+        })
+        .strict(),
+      annotations: writeAnnotations(false),
+    },
+    async (args, extra) =>
+      runTool('render_pdf', async () => {
+        await preflightRenderOutput(ctx, args.savePath);
+        const res = await ctx.api.requestPdf('/render', {
+          body: {
+            templateId: args.templateId,
+            versionId: args.versionId,
+            batchToken: args.batchToken,
+            data: args.data,
+            filename: args.filename,
+          },
+          idempotencyKey: args.idempotencyKey,
+          signal: extra.signal,
+        });
+        return deliverRenderedPdf(ctx, res, {
+          templateId: args.templateId,
+          requestedVersionId: args.versionId,
+          savePath: args.savePath,
+          includePdfBase64: args.includePdfBase64,
+        });
+      }),
+  );
+
+  server.registerTool(
+    'render_pdf_batch',
+    {
+      title: 'Render PDF batch (asynchronous)',
+      description:
+        'Submit an asynchronous batch of PDF renders for one enabled PDF template with a published active version (`render`). data must be a non-empty array of objects; returns 202 with jobId and statusUrl. Poll get_job until status is succeeded/partial_failed and a ZIP downloadUrl is ready. Max batch size is plan-dependent (Free 10 / Pro 100 / Business 200 / Scale 1000+), body <= 32 MiB. Optional idempotencyKey (24h) replays the original 202.',
+      inputSchema: z
+        .object({
+          templateId: templateIdSchema,
+          versionId: pdfVersionIdSchema
+            .optional()
+            .describe('Optional published version id; defaults to the template active version. Drafts are rejected.'),
+          batchToken: batchTokenSchema.optional(),
+          data: z
+            .array(jsonObjectSchema)
+            .min(1)
+            .describe('Non-empty array of render-data objects; each object becomes one PDF in the ZIP.'),
+          filename: z
+            .string()
+            .max(200)
+            .optional()
+            .describe('Optional output ZIP filename; defaults to a job-derived name.'),
+          filenameRule: z
+            .string()
+            .max(240)
+            .optional()
+            .describe('Optional per-PDF filename rule, 1..240 characters, for example "CI-{{invoiceNo}}.pdf".'),
+          idempotencyKey: idempotencyKeySchema.optional(),
+        })
+        .strict(),
+      annotations: writeAnnotations(false),
+    },
+    async (args, extra) =>
+      runTool('render_pdf_batch', async () => {
+        const res = await ctx.api.requestJson('POST', '/render/batch', {
+          body: {
+            templateId: args.templateId,
+            versionId: args.versionId,
+            batchToken: args.batchToken,
+            data: args.data,
+            filename: args.filename,
+            filenameRule: args.filenameRule,
+          },
+          idempotencyKey: args.idempotencyKey,
+          signal: extra.signal,
+        });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+}
