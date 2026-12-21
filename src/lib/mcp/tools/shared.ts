@@ -81,12 +81,14 @@ export const jsonObjectSchema = z
 export const variablesSchema = z
   .record(z.string(), z.unknown())
   .describe(
-    'Variable schema map keyed by dotted variable path, e.g. {"invoiceNo":{"type":"string","required":true}}. Use the template detail inputSchema as a guide.',
+    'Closed static variable schema map keyed by dotted variable path, e.g. {"invoiceNo":{"type":"string","required":true,"maxLength":40}}. PDF templates allow only string, number, boolean, image, color, and array (no dynamic object); maxLength/itemMaxLength are 1..=1024 (1,024 UTF-8 byte cap), image refs up to 512 KiB. Email templates allow string, number, boolean, date, and enum. Use the template detail inputSchema as a guide.',
   );
 
 export const computedSchema = z
   .union([z.record(z.string(), z.unknown()), z.null()])
-  .describe('Optional computed-formula specification object, or null.');
+  .describe(
+    'Optional computed-formula object {"row"?: {"<arrayKey>": {"<field>": "<formula>"}}, "root"?: {"<field>": "<formula>"}}, or null (max 100 formulas, <= 512 chars each, AST depth <= 16, AST nodes <= 256).',
+  );
 
 export const idempotencyKeySchema = z
   .string()
@@ -121,7 +123,9 @@ export const attachmentSlotSchema = z
       .string()
       .min(1)
       .max(240)
-      .describe('Attachment filename rule, 1..240 characters, for example "CI-{{invoiceNo}}.pdf".'),
+      .describe(
+        'Attachment filename rule using simple {{var}}/{{nested.path}} placeholder interpolation, 1..240 characters, for example "CI-{{invoiceNo}}.pdf" (no Liquid tags or filters in email attachment slots).',
+      ),
     dataPath: z
       .string()
       .min(1)

@@ -94,6 +94,8 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
     case 'invalid_template_params':
     case 'invalid_render_params':
       return 'Fix the parameter values described above; no quota was consumed for a validation failure.';
+    case 'template_schema_invalid':
+      return 'Fix the static validation errors reported in `errors` (Scene JSON v2 schema, controlled Shopify Liquid syntax, computed formulas, maxLength <= 1024, no dynamic object types) and retry; no quota was consumed.';
     case 'schema_validation_failed':
       return 'Fix the data fields reported in `fields`/`errors`, then retry; schema validation failures consume no quota.';
     case 'variable_schema_conflict':

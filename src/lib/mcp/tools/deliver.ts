@@ -77,7 +77,7 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
     {
       title: 'Deliver email batch (asynchronous)',
       description:
-        'Queue a batch of email deliveries for one email template (`email` scope, Pro+). Returns 202 with jobId; poll get_job. recipients is 1..plan max_batch_size (Free disabled / Pro 100 / Business 200 / Scale 1000+); each recipient has to, optional cc (max 10), replyTo, and data. attachments/channelId/routingRuleId behave as in deliver_email. Any schema validation failure rejects the whole batch with 0 quota. Optional idempotencyKey replays the original 202 for 24h.',
+        'Queue a batch of email deliveries for one email template (`email` scope, Pro+). Returns 202 with jobId; poll get_job. recipients is 1..plan max_batch_size (Free disabled / Pro 100 / Business 200); each recipient has to, optional cc (max 10), replyTo, and data. attachments/channelId/routingRuleId behave as in deliver_email. Any schema validation failure rejects the whole batch with 0 quota. Optional idempotencyKey replays the original 202 for 24h.',
       inputSchema: z
         .object({
           emailTemplateId: emailTemplateIdSchema,

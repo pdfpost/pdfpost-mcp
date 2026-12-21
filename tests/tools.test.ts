@@ -118,7 +118,12 @@ describe('McpServer registration', () => {
       expect(instructions).toContain('DRAFT-ONLY');
       expect(instructions).toContain('idempotencyKey');
       expect(instructions).toContain('plan_email_not_supported');
+      expect(instructions).toContain('controlled Shopify Liquid');
+      expect(instructions).toContain('1,024');
+      expect(instructions).toContain('512 KiB');
       expect(instructions.length).toBeLessThan(32_768);
+      const batchProps = byName.render_pdf_batch?.inputSchema.properties as Record<string, { description?: string }> | undefined;
+      expect(batchProps?.filenameRule?.description).toContain('Liquid');
     } finally {
       await close();
     }
@@ -260,7 +265,7 @@ describe('tool → Open API routing', () => {
           schemaVersion: 3,
           layout: { pages: [] },
           variables: {},
-          computed: { root: ['subtotal'] },
+          computed: { root: { subtotal: 'round(sum(items, amount), 2)' } },
           changelog: 'with computed',
         },
         method: 'PUT',
@@ -269,7 +274,7 @@ describe('tool → Open API routing', () => {
           schemaVersion: 3,
           layout: { pages: [] },
           variables: {},
-          computed: { root: ['subtotal'] },
+          computed: { root: { subtotal: 'round(sum(items, amount), 2)' } },
           changelog: 'with computed',
         },
       },
@@ -415,7 +420,7 @@ describe('tool → Open API routing', () => {
         args: {
           templateId: 'K7mN2pQ9xR4',
           data: [{ invoiceNo: 'CI-1' }],
-          filenameRule: 'CI-{{invoiceNo}}.pdf',
+          filenameRule: 'CI-{{ invoiceNo | strip | upcase }}.pdf',
           idempotencyKey: 'idem-batch-1',
         },
         method: 'POST',
@@ -423,7 +428,7 @@ describe('tool → Open API routing', () => {
         body: {
           templateId: 'K7mN2pQ9xR4',
           data: [{ invoiceNo: 'CI-1' }],
-          filenameRule: 'CI-{{invoiceNo}}.pdf',
+          filenameRule: 'CI-{{ invoiceNo | strip | upcase }}.pdf',
         },
         idempotencyKey: 'idem-batch-1',
       },
@@ -625,6 +630,41 @@ describe('tool error mapping', () => {
         retryAfterSecs: 19,
       });
       expect(String(result.structuredContent?.hint)).toContain('Wait 19 second(s)');
+    } finally {
+      await close();
+    }
+  });
+
+  it('adds Liquid and schema hints for template_schema_invalid responses', async () => {
+    const { fetchImpl } = mockFetch(
+      jsonResponse(
+        {
+          error: 'template_schema_invalid',
+          message: 'Template failed static validation.',
+          errors: [{ path: 'pages[0].elements[0].content', code: 'invalid_bind_syntax', message: 'unsupported filter' }],
+        },
+        { status: 422 },
+      ),
+    );
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const result = await callTool(client, {
+        name: 'update_pdf_template_draft',
+        arguments: {
+          templateId: 'K7mN2pQ9xR4',
+          versionId: 'V3dRaFt7qW2',
+          layout: { pages: [] },
+          variables: {},
+        },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: 'template_schema_invalid',
+        httpStatus: 422,
+      });
+      const hint = String(result.structuredContent?.hint);
+      expect(hint).toContain('controlled Shopify Liquid');
+      expect(hint).toContain('maxLength <= 1024');
     } finally {
       await close();
     }

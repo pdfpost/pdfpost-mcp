@@ -6,7 +6,7 @@
 >
 > **产品边界（已确认）**：只提供我们托管的 Streamable HTTP 服务；鉴权只使用 PDFPost API Key（`Authorization: Bearer ppk_...`）；**不提供 OAuth，不提供 stdio / 本地 npm 客户端包**。
 >
-> 上游契约：[architecture/apis/api_key.md](../architecture/apis/api_key.md)、[architecture/apis/open_api.md](../architecture/apis/open_api.md)（同时对齐 [pdf_template.md](../architecture/apis/pdf_template.md)、[email_template.md](../architecture/apis/email_template.md) 与 `pdfpost-api` 实际请求/响应结构）。
+> 上游契约：[architecture/apis/api_key.md](../architecture/apis/api_key.md)、[architecture/apis/open_api.md](../architecture/apis/open_api.md)（同时对齐 [pdf_template.md](../architecture/apis/pdf_template.md)、[email_template.md](../architecture/apis/email_template.md)、[pdf_template_engine.md](../architecture/designs/pdf_template_engine.md) 与 `pdfpost-api` 实际请求/响应结构）。
 
 ---
 
@@ -191,7 +191,7 @@ Accept: application/json, text/event-stream
 }
 ```
 
-- 覆盖：401/403/404/409/422/429 及领域错误码；`hint` 针对 `insufficient_scope`、`plan_email_not_supported`、`rate_limit_exceeded`、`preview_rate_limit_exceeded`、`draft_already_exists`、`template_version_not_draft`、`template_disabled`、`schema_validation_failed`、`batch_limit_exceeded`、`quota_exceeded`、`attachment_pdf_not_published`、`recipient_limit_exceeded`、`variable_schema_conflict`、`temp_*` 等给出可执行建议；未知错误码回退通用 HTTP 提示。
+- 覆盖：401/403/404/409/422/429 及领域错误码；`hint` 针对 `insufficient_scope`、`plan_email_not_supported`、`rate_limit_exceeded`、`preview_rate_limit_exceeded`、`draft_already_exists`、`template_version_not_draft`、`template_disabled`、`template_schema_invalid`、`schema_validation_failed`、`batch_limit_exceeded`、`quota_exceeded`、`attachment_pdf_not_published`、`recipient_limit_exceeded`、`variable_schema_conflict`、`temp_*` 等给出可执行建议；未知错误码回退通用 HTTP 提示。
 - 传输故障映射为 `upstream_timeout` / `upstream_network` / `upstream_aborted` / `upstream_invalid_response`，并标记 `retryable`。HTTP 客户端断开连接会通过 `request.signal` 取消在途上游请求；MCP `notifications/cancelled` 通过每次调用的 `extra.signal` 取消（无状态 HTTP 下取消通知无法跨请求关联到同一调用，因此以连接断开/客户端工具超时为准）。
 - 成功 JSON 响应同时返回可读文本（前缀 `requestId` / `rateLimit`）与 `structuredContent`；`render_pdf` 的 stream/artifact 两种交付形态见 §4。
 - HTTP 层错误（未带 Key、Key 格式错误、浏览器 Origin 被拒、内部异常）返回 JSON `{error,message}`；MCP 客户端会将其显示为连接/请求失败。
@@ -209,6 +209,7 @@ Accept: application/json, text/event-stream
 | 403 | `forbidden_origin`（MCP 层） | 浏览器直连被拒；配置 `PDFPOST_MCP_CORS_ORIGINS` 或改用 CLI/服务端调用 |
 | 404 | `not_found` | 资源不存在或跨工作空间；重新列举核对 id |
 | 409 | `draft_already_exists` / `template_version_not_draft` | 每模板仅 1 个草稿；仅 draft 可更新 |
+| 422 | `template_schema_invalid` | 模板静态校验失败（Scene JSON v2、受控 Shopify Liquid 语法、计算公式、`maxLength <= 1024`、禁动态 `object`）；不扣配额 |
 | 422 | `schema_validation_failed` | 按字段路径修正 `data`；不扣配额 |
 | 429 | `rate_limit_exceeded` / `preview_rate_limit_exceeded` | 按 `retryAfterSecs` / `Retry-After` 退避；工作空间 RPM：Free 20 / Pro 45 / Business 90；预览 30/小时 |
 | 500 | `internal_error` / 上游 5xx | 检查 MCP 服务与上游连通性；避免盲重试非幂等调用 |
@@ -366,6 +367,7 @@ docker run --rm -p 3001:3001 \
 
 - [API 密钥与数据面鉴权限流规范](../architecture/apis/api_key.md)
 - [开放 API 总览（26 端点、7 类 Scope、草稿边界）](../architecture/apis/open_api.md)
+- [PDF 模板引擎与受控 Liquid 设计规范](../architecture/designs/pdf_template_engine.md)
 - [PDF 模板 API 契约](../architecture/apis/pdf_template.md)
 - [邮件模板与投递 API 契约](../architecture/apis/email_template.md)
 - [生态集成架构（MCP/n8n）](../architecture/07-api-contracts-and-frontend-integration.md)

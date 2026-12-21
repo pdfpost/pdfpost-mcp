@@ -114,7 +114,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3001/api/mcp \
 
 - 工作区总览：[../agents.md](../agents.md)
 - 上游契约：[../architecture/apis/api_key.md](../architecture/apis/api_key.md)、[../architecture/apis/open_api.md](../architecture/apis/open_api.md)
-- 模块细节：[../architecture/apis/pdf_template.md](../architecture/apis/pdf_template.md)、[../architecture/apis/email_template.md](../architecture/apis/email_template.md)
+- 模块细节：[../architecture/apis/pdf_template.md](../architecture/apis/pdf_template.md)、[../architecture/apis/email_template.md](../architecture/apis/email_template.md)、[../architecture/designs/pdf_template_engine.md](../architecture/designs/pdf_template_engine.md)
 - 生态定位：[../architecture/07-api-contracts-and-frontend-integration.md](../architecture/07-api-contracts-and-frontend-integration.md) §5、[../architecture/08-deployment-observability-and-evolution.md](../architecture/08-deployment-observability-and-evolution.md)
 - 客户端配置：[docs/clients.md](./docs/clients.md)
 - 使用说明：[README.md](./README.md)

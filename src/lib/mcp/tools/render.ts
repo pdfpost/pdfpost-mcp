@@ -181,7 +181,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Render PDF batch (asynchronous)',
       description:
-        'Submit an asynchronous batch of PDF renders for one enabled PDF template with a published active version (`render`). data must be a non-empty array of objects; returns 202 with jobId and statusUrl. Poll get_job until status is succeeded/partial_failed and a ZIP downloadUrl is ready. Max batch size is plan-dependent (Free 10 / Pro 100 / Business 200 / Scale 1000+), body <= 32 MiB. Optional idempotencyKey (24h) replays the original 202.',
+        'Submit an asynchronous batch of PDF renders for one enabled PDF template with a published active version (`render`). data must be a non-empty array of objects; returns 202 with jobId and statusUrl. Poll get_job until status is succeeded/partial_failed and a ZIP downloadUrl is ready. Max batch size is plan-dependent (Free 10 / Pro 100 / Business 200), body <= 32 MiB documented (effective API JSON limit ~2 MiB). Optional idempotencyKey (24h) replays the original 202.',
       inputSchema: z
         .object({
           templateId: templateIdSchema,
@@ -202,7 +202,9 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
             .string()
             .max(240)
             .optional()
-            .describe('Optional per-PDF filename rule, 1..240 characters, for example "CI-{{invoiceNo}}.pdf".'),
+            .describe(
+              'Optional per-PDF filename rule using controlled Shopify Liquid syntax, 1..240 characters, for example "CI-{{ invoiceNo | strip | upcase }}.pdf".',
+            ),
           idempotencyKey: idempotencyKeySchema.optional(),
         })
         .strict(),

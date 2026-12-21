@@ -104,7 +104,9 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .describe('Scene JSON schema version; defaults to 2.'),
           layout: jsonObjectSchema
             .optional()
-            .describe('Scene JSON v2 layout object (for example {"pages":[...]}). Omit for a blank A4 draft or when cloning.'),
+            .describe(
+              'Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings ({{ var | upcase }}, {% if ... %}...{% endif %}, {% for %}, {% assign %}; max 1 KiB non-image / 512 KiB image bound strings). Omit for a blank A4 draft or when cloning.',
+            ),
           variables: variablesSchema.optional(),
           computed: computedSchema.optional(),
           sampleData: jsonObjectSchema.optional().describe('Sample data object, up to 512 KiB.'),
@@ -193,7 +195,9 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
           schemaVersion: z.number().int().min(1).max(10).optional().describe('Scene JSON schema version; defaults to 2.'),
           layout: jsonObjectSchema
             .optional()
-            .describe('Direct-authoring layout object. When present, direct mode is used and sourceVersionId is ignored.'),
+            .describe(
+              'Direct-authoring Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. When present, direct mode is used; a supplied sourceVersionId is still validated and recorded as lineage.',
+            ),
           variables: variablesSchema.optional().describe('Variable schema map used with layout; defaults to {}.'),
           computed: computedSchema.optional(),
           sampleData: jsonObjectSchema.optional().describe('Sample data object, up to 512 KiB.'),
@@ -236,7 +240,9 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .max(10)
             .optional()
             .describe('Scene JSON schema version. Defaults to 2 when omitted; re-send the existing version if it is not 2.'),
-          layout: jsonObjectSchema.describe('Complete replacement layout object.'),
+          layout: jsonObjectSchema.describe(
+            'Complete replacement Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings.',
+          ),
           variables: variablesSchema.describe('Complete replacement variable schema map; pass {} to clear.'),
           computed: computedSchema
             .optional()
