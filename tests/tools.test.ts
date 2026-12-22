@@ -25,9 +25,11 @@ async function callTool(
 }
 
 const EXPECTED_TOOLS = [
+  'confirm_pdf_template_asset_upload',
   'create_email_template',
   'create_email_template_version',
   'create_pdf_template',
+  'create_pdf_template_asset_upload_token',
   'create_pdf_template_version',
   'create_render_batch_token',
   'deliver_email',
@@ -83,14 +85,14 @@ async function connect(ctx: ToolContext) {
 }
 
 describe('McpServer registration', () => {
-  it('exposes exactly 26 unique tools with schemas, descriptions and server instructions', async () => {
+  it('exposes exactly 28 unique tools with schemas, descriptions and server instructions', async () => {
     const { fetchImpl } = mockFetch(jsonResponse({ ok: true }));
     const { client, close } = await connect(makeCtx(fetchImpl));
     try {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name).sort();
       expect(names).toEqual(EXPECTED_TOOLS);
-      expect(new Set(names).size).toBe(26);
+      expect(new Set(names).size).toBe(28);
       for (const tool of tools) {
         expect(tool.description, tool.name).toBeTruthy();
         expect(tool.description!.length, tool.name).toBeGreaterThan(20);
@@ -141,7 +143,7 @@ interface RouteCase {
 }
 
 describe('tool → Open API routing', () => {
-  it('maps all 25 JSON tools to the documented method, path, query and body', async () => {
+  it('maps all 27 JSON tools to the documented method, path, query and body', async () => {
     const cases: RouteCase[] = [
       {
         name: 'get_workspace',
@@ -288,6 +290,20 @@ describe('tool → Open API routing', () => {
         method: 'POST',
         pathname: '/api/v1/templates/K7mN2pQ9xR4/versions/V2xY5zA8bC3/preview',
         body: { data: { customer: 'Preview Co' } },
+      },
+      {
+        name: 'create_pdf_template_asset_upload_token',
+        args: { contentType: 'image/png', contentLength: 2048 },
+        method: 'POST',
+        pathname: '/api/v1/templates/assets/upload-token',
+        body: { contentType: 'image/png', contentLength: 2048 },
+      },
+      {
+        name: 'confirm_pdf_template_asset_upload',
+        args: { uploadToken: 'tok_asset_123' },
+        method: 'POST',
+        pathname: '/api/v1/templates/assets/confirm',
+        body: { uploadToken: 'tok_asset_123' },
       },
       {
         name: 'get_pdf_template_logs',
@@ -574,6 +590,49 @@ describe('tool → Open API routing', () => {
       });
       expect(result.isError).toBe(true);
       expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe('persistent template asset upload tools', () => {
+  it('validates upload-token and confirm schemas strictly before calling upstream', async () => {
+    const { fetchImpl, calls } = mockFetch(jsonResponse({ ok: true }));
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      for (const bad of [
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'application/pdf', contentLength: 100 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 0 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 5242881 } },
+        { name: 'confirm_pdf_template_asset_upload', arguments: { uploadToken: '' } },
+      ]) {
+        const result = await callTool(client, bad);
+        expect(result.isError, JSON.stringify(bad)).toBe(true);
+      }
+      expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['asset_upload_token_invalid', 400, 'expired'],
+    ['asset_upload_not_found', 400, 'staging uploadUrl'],
+    ['asset_too_large', 413, '5 MiB'],
+  ])('provides actionable error hints for %s', async (code, status, expectedHint) => {
+    const { fetchImpl } = mockFetch(
+      jsonResponse({ error: code, message: `Upstream ${code}` }, { status }),
+    );
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const result = await callTool(client, {
+        name: 'confirm_pdf_template_asset_upload',
+        arguments: { uploadToken: 'tok_probe' },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent?.error).toBe(code);
+      expect(String(result.structuredContent?.hint ?? '')).toContain(expectedHint);
     } finally {
       await close();
     }
@@ -932,6 +991,49 @@ describe('render_pdf output handling', () => {
         expect(result.isError).toBe(true);
       }
       expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe('persistent template asset upload tools', () => {
+  it('validates upload-token and confirm schemas strictly before calling upstream', async () => {
+    const { fetchImpl, calls } = mockFetch(jsonResponse({ ok: true }));
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      for (const bad of [
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'application/pdf', contentLength: 100 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 0 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 5242881 } },
+        { name: 'confirm_pdf_template_asset_upload', arguments: { uploadToken: '' } },
+      ]) {
+        const result = await callTool(client, bad);
+        expect(result.isError, JSON.stringify(bad)).toBe(true);
+      }
+      expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['asset_upload_token_invalid', 400, 'expired'],
+    ['asset_upload_not_found', 400, 'staging uploadUrl'],
+    ['asset_too_large', 413, '5 MiB'],
+  ])('provides actionable error hints for %s', async (code, status, expectedHint) => {
+    const { fetchImpl } = mockFetch(
+      jsonResponse({ error: code, message: `Upstream ${code}` }, { status }),
+    );
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const result = await callTool(client, {
+        name: 'confirm_pdf_template_asset_upload',
+        arguments: { uploadToken: 'tok_probe' },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent?.error).toBe(code);
+      expect(String(result.structuredContent?.hint ?? '')).toContain(expectedHint);
     } finally {
       await close();
     }

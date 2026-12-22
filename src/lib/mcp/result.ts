@@ -134,8 +134,18 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
     case 'render_timeout':
     case 'render_failed':
       return 'The render failed or timed out upstream. Check the template/data and retry with an idempotencyKey if appropriate.';
+    case 'asset_invalid_format':
+      return 'Use a supported image MIME type (image/png, image/jpeg, image/gif, image/webp, image/svg+xml) and ensure the uploaded bytes match the declared contentType and contentLength.';
+    case 'asset_too_large':
+      return 'Template assets allow up to 5 MiB (5242880 bytes) for PNG/JPEG/GIF/WebP and 1 MiB (1048576 bytes) for SVG. Compress or resize the image and retry.';
+    case 'asset_upload_token_invalid':
+      return 'The uploadToken is invalid, expired (120s TTL), from another channel, or issued by a different API key/workspace. Call create_pdf_template_asset_upload_token again.';
+    case 'asset_upload_not_found':
+      return 'No object was found at the staging uploadUrl. PUT the raw image bytes with the exact requiredHeaders before calling confirm_pdf_template_asset_upload.';
+    case 'asset_not_found':
+      return 'The referenced asset:<sha256> does not exist in this workspace (or was deleted). Upload it with create_pdf_template_asset_upload_token and confirm_pdf_template_asset_upload first.';
     case 'asset_storage_not_configured':
-      return 'The PDFPost API deployment has no artifact object storage configured. Use output="stream" (embedded PDF) or ask the operator to configure R2.';
+      return 'The PDFPost API deployment has no R2 object storage configured for artifacts or persistent template assets. For render_pdf use output="stream", or ask the operator to configure R2.';
     case 'artifact_write_failed':
       return 'PDFPost rendered the PDF but could not store the artifact; the quota reservation was released. Retry (prefer an idempotencyKey) or use output="stream".';
     default:

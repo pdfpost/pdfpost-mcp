@@ -49,6 +49,25 @@ async function startMock() {
     'GET /api/v1/overview': (r) => [200, { workspaceId: WS, range: r.query.range ?? '7d', kpis: { renders: 0 } }],
     'GET /api/v1/templates': () => [200, { items: [{ id: TPL, name: 'E2E Invoice', status: 'enabled', activeVersionId: VER }], nextCursor: null }],
     'POST /api/v1/validate': (r) => [200, { valid: true, errors: [], warnings: [], templateId: r.body?.templateId ?? null, templateVersionId: VER }],
+    'POST /api/v1/templates/assets/upload-token': (r) => [200, {
+      uploadUrl: `https://mock-r2.test/tmp/assets/${WS}/abc123.png?sig=mock`,
+      method: 'PUT',
+      requiredHeaders: { 'content-type': r.body?.contentType ?? 'image/png', 'content-length': String(r.body?.contentLength ?? 0) },
+      uploadToken: 'tok_e2e_asset_1',
+      stagingKey: `tmp/assets/${WS}/abc123.png`,
+      maxBytes: 5242880,
+      expiresInSecs: 120,
+      expiresAt: '2027-02-25T02:30:00Z',
+    }],
+    'POST /api/v1/templates/assets/confirm': () => [200, {
+      assetRef: `asset:${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      mimeType: 'image/png',
+      byteSize: 67,
+      width: 1,
+      height: 1,
+      deduplicated: false,
+    }],
     'POST /api/v1/render/batch': () => [202, { jobId: 'job_batch_e2e', status: 'queued', statusUrl: '/api/v1/jobs/job_batch_e2e' }],
     'POST /api/v1/deliver': () => [202, { jobId: 'job_deliver_e2e', status: 'queued', statusUrl: '/api/v1/jobs/job_deliver_e2e' }],
   };
@@ -145,7 +164,7 @@ async function waitForHealth(url, timeoutMs) {
   throw new Error(`Next server not ready in ${timeoutMs}ms: ${last?.message}\n${nextLogs}`);
 }
 function assertTools(tools, label) {
-  assert.equal(tools.length, 26, `${label}: expected 26 tools, got ${tools.length}`); assert.equal(new Set(tools.map((t) => t.name)).size, 26, `${label}: tool names must be unique`);
+  assert.equal(tools.length, 28, `${label}: expected 28 tools, got ${tools.length}`); assert.equal(new Set(tools.map((t) => t.name)).size, 28, `${label}: tool names must be unique`);
   for (const name of REQUIRED) assert.ok(tools.some((t) => t.name === name), `${label}: missing tool ${name}`);
 }
 function assertUpstream() {
@@ -200,7 +219,7 @@ async function main() {
   await httpClient.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${KEY}` } } }));
   const call = async (name, args = {}) => { const res = await httpClient.callTool({ name, arguments: args }); assert.notEqual(res.isError, true, `${name} returned isError`); return res; };
   assertTools((await httpClient.listTools()).tools, 'http');
-  pass('MCP HTTP: connect + listTools = 26 unique tools incl. required names');
+  pass('MCP HTTP: connect + listTools = 28 unique tools incl. required names');
   const data = { invoiceNo: 'INV-001', amount: 42 };
   const ws = (await call('get_workspace')).structuredContent;
   assert.equal(ws.workspace.id, WS, 'workspace.id must match mock');
@@ -290,6 +309,13 @@ async function main() {
   pass('MCP HTTP: client abort cancels the upstream render request; server stays healthy');
   const batch = (await call('render_pdf_batch', { templateId: TPL, data: [{ invoiceNo: 'INV-001' }, { invoiceNo: 'INV-002' }], filenameRule: 'INV-{{invoiceNo}}.pdf' })).structuredContent;
   assert.equal(batch.jobId, 'job_batch_e2e', 'batch jobId');
+  const assetTok = (await call('create_pdf_template_asset_upload_token', { contentType: 'image/png', contentLength: 67 })).structuredContent;
+  assert.equal(assetTok.uploadToken, 'tok_e2e_asset_1', 'asset upload token');
+  const assetConfirmed = (await call('confirm_pdf_template_asset_upload', { uploadToken: assetTok.uploadToken })).structuredContent;
+  assert.equal(assetConfirmed.assetRef, `asset:${'a'.repeat(64)}`, 'confirmed assetRef');
+  assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/upload-token').body, { contentType: 'image/png', contentLength: 67 }, 'upload-token upstream body');
+  assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/confirm').body, { uploadToken: 'tok_e2e_asset_1' }, 'confirm upstream body');
+  pass('MCP HTTP: create_pdf_template_asset_upload_token + confirm_pdf_template_asset_upload -> assetRef');
   const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@example.com', data })).structuredContent;
   assert.equal(delivered.jobId, 'job_deliver_e2e', 'deliver jobId');
   assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');

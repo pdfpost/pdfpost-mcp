@@ -12,7 +12,7 @@
 
 ## 1. 定位与边界
 
-- **26 个 MCP Tool ↔ 26 个 Open API 端点**：工作空间自省、概览、PDF/邮件模板读取与草稿创作、版本、SVG 预览、日志、校验、同步/批量渲染、单封/批量投递、异步任务查询，一一对应。
+- **28 个 MCP Tool ↔ 28 个 Open API 端点**：工作空间自省、概览、PDF/邮件模板读取与草稿创作、持久化 R2 模板素材上传、版本、SVG 预览、日志、校验、同步/批量渲染、单封/批量投递、异步任务查询，一一对应。
 - **运行在我们服务器上**：由我们统一部署、扩缩容和监控；用户 harness 通过 `https://mcp.pdfpost.app/api/mcp`（示例域名）远程连接，无需安装本地包。
 - **极薄、无内部耦合**：只通过公网 `PDFPOST_API_BASE_URL` + API Key（`ppk_*`）访问业务 API；不连接数据库、不读取内部存储、不依赖 `pdfpost-api` 私有代码。
 - **API Key 鉴权（唯一鉴权方式）**：每个 MCP 请求必须携带 `Authorization: Bearer ppk_...`（回退 `X-PDFPost-API-Key`）；MCP 服务只做格式校验与内存转发，不持久化、不记录。**没有 OAuth 授权码流程、没有 Cookie 会话、没有登录页**。
@@ -83,7 +83,7 @@ Accept: application/json, text/event-stream
 
 ---
 
-## 3. 工具清单（26 个）
+## 3. 工具清单（28 个）
 
 | # | Tool | Open API | 所需 Scope / 方案 | 说明 |
 | :---: | :--- | :--- | :--- | :--- |
@@ -97,22 +97,24 @@ Accept: application/json, text/event-stream
 | 8 | `create_pdf_template_version` | `POST /templates/{id}/versions` | `templates:write` | 直写 `layout` 或克隆 `sourceVersionId`；单草稿约束 |
 | 9 | `update_pdf_template_draft` | `PUT /templates/{id}/versions/{version_id}` | `templates:write` | 仅 draft 可写；`layout`/`variables` 必填 |
 | 10 | `preview_pdf_template_version` | `POST /templates/{id}/versions/{version_id}/preview` | `templates:read` | 纯 SVG 预览，0 PDF 配额；30 次/小时/空间 |
-| 11 | `get_pdf_template_logs` | `GET /templates/{id}/logs` | `logs:read` | 最近 ≤100 条审计日志 |
-| 12 | `list_email_templates` | `GET /email-templates` | `templates:read` + Pro+ | 默认 `status=enabled`；Free 返回 `plan_email_not_supported` |
-| 13 | `get_email_template` | `GET /email-templates/{id}` | `templates:read` + Pro+ | 路由摘要、合并 `inputSchema`、附件、指标 |
-| 14 | `create_email_template` | `POST /email-templates` | `templates:write` + Pro+ | 新建未上线邮件模板 + 初始草稿 |
-| 15 | `list_email_template_versions` | `GET /email-templates/{id}/versions` | `templates:read` + Pro+ | 最近 ≤25 个版本 |
-| 16 | `get_email_template_version` | `GET /email-templates/{id}/versions/{version_id}` | `templates:read` + Pro+ | 版本完整内容（subject/body/variables/attachments…） |
-| 17 | `create_email_template_version` | `POST /email-templates/{id}/versions` | `templates:write` + Pro+ | 直写或克隆；单草稿约束 |
-| 18 | `update_email_template_draft` | `PUT /email-templates/{id}/versions/{version_id}` | `templates:write` + Pro+ | 仅 draft 可写；全量替换语义见下 |
-| 19 | `get_email_template_logs` | `GET /email-templates/{id}/logs` | `logs:read` + Pro+ | 最近 ≤100 条，收件人强制脱敏 |
-| 20 | `validate_render` | `POST /validate` | `render` 或 `templates:read` | 零扣费干跑校验（单对象或数组），不写审计 |
-| 21 | `create_render_batch_token` | `POST /render/batch-token` | `render` | 临时 WebP 上传槽（仅 `image/webp`，≤512 KiB，≤200 张） |
-| 22 | `render_pdf` | `POST /render` | `render` | 同步单条 PDF，消耗 1 配额；默认 `output=stream` 返回 embedded PDF；`output=artifact` 透传上游 R2 `downloadUrl` + `resource_link` |
-| 23 | `render_pdf_batch` | `POST /render/batch` | `render` | 异步 JSON 数组批量渲染，202 + `jobId`，产物为 ZIP |
-| 24 | `deliver_email` | `POST /deliver` | `email` + Pro+ | 单封高优异步投递，202 + `jobId` |
-| 25 | `deliver_email_batch` | `POST /deliver/batch` | `email` + Pro+ | 批量异步投递，202 + `jobId` |
-| 26 | `get_job` | `GET /jobs/{job_id}` | 按任务类型：`render` / `email` | 查询批量渲染/投递任务、进度、错误、账单与下载链接 |
+| 11 | `create_pdf_template_asset_upload_token` | `POST /templates/assets/upload-token` | `templates:write` | 持久化模板素材 R2 上传第 1 步：签发 120s PUT URL（PNG/JPG/GIF/WebP ≤5 MiB，SVG ≤1 MiB；30 次/分/空间） |
+| 12 | `confirm_pdf_template_asset_upload` | `POST /templates/assets/confirm` | `templates:write` | 持久化模板素材 R2 上传第 2 步：校验、去重并晋升为 `asset:<sha256>`（删除仅控制台） |
+| 13 | `get_pdf_template_logs` | `GET /templates/{id}/logs` | `logs:read` | 最近 ≤100 条审计日志 |
+| 14 | `list_email_templates` | `GET /email-templates` | `templates:read` + Pro+ | 默认 `status=enabled`；Free 返回 `plan_email_not_supported` |
+| 15 | `get_email_template` | `GET /email-templates/{id}` | `templates:read` + Pro+ | 路由摘要、合并 `inputSchema`、附件、指标 |
+| 16 | `create_email_template` | `POST /email-templates` | `templates:write` + Pro+ | 新建未上线邮件模板 + 初始草稿 |
+| 17 | `list_email_template_versions` | `GET /email-templates/{id}/versions` | `templates:read` + Pro+ | 最近 ≤25 个版本 |
+| 18 | `get_email_template_version` | `GET /email-templates/{id}/versions/{version_id}` | `templates:read` + Pro+ | 版本完整内容（subject/body/variables/attachments…） |
+| 19 | `create_email_template_version` | `POST /email-templates/{id}/versions` | `templates:write` + Pro+ | 直写或克隆；单草稿约束 |
+| 20 | `update_email_template_draft` | `PUT /email-templates/{id}/versions/{version_id}` | `templates:write` + Pro+ | 仅 draft 可写；全量替换语义见下 |
+| 21 | `get_email_template_logs` | `GET /email-templates/{id}/logs` | `logs:read` + Pro+ | 最近 ≤100 条，收件人强制脱敏 |
+| 22 | `validate_render` | `POST /validate` | `render` 或 `templates:read` | 零扣费干跑校验（单对象或数组），不写审计 |
+| 23 | `create_render_batch_token` | `POST /render/batch-token` | `render` | 临时 WebP 上传槽（仅 `image/webp`，≤512 KiB，≤200 张） |
+| 24 | `render_pdf` | `POST /render` | `render` | 同步单条 PDF，消耗 1 配额；默认 `output=stream` 返回 embedded PDF；`output=artifact` 透传上游 R2 `downloadUrl` + `resource_link` |
+| 25 | `render_pdf_batch` | `POST /render/batch` | `render` | 异步 JSON 数组批量渲染，202 + `jobId`，产物为 ZIP |
+| 26 | `deliver_email` | `POST /deliver` | `email` + Pro+ | 单封高优异步投递，202 + `jobId` |
+| 27 | `deliver_email_batch` | `POST /deliver/batch` | `email` + Pro+ | 批量异步投递，202 + `jobId` |
+| 28 | `get_job` | `GET /jobs/{job_id}` | 按任务类型：`render` / `email` | 查询批量渲染/投递任务、进度、错误、账单与下载链接 |
 
 **全量替换语义提醒**：
 
@@ -126,7 +128,7 @@ Accept: application/json, text/event-stream
 1. `get_workspace` 确认方案、配额与 Key 的 Scope。
 2. PDF：`list_pdf_templates` → `get_pdf_template`（读取 `inputSchema`）→ `validate_render` → `render_pdf` / `render_pdf_batch` →（批量）`get_job` 轮询。
 3. 邮件：`list_email_templates` → `get_email_template` → `deliver_email` / `deliver_email_batch` → `get_job` 轮询。
-4. 草稿创作：`get_*_template_version` → `update_*_draft` 或 `create_*_version` → `preview_pdf_template_version`；发布/启用仍需人工在控制台完成。
+4. 草稿创作：`get_*_template_version` →（如需持久化图片）`create_pdf_template_asset_upload_token` → PUT 图片至 `uploadUrl` → `confirm_pdf_template_asset_upload` → `update_*_draft` 或 `create_*_version` → `preview_pdf_template_version`；发布/启用/素材删除仍需人工在控制台完成。
 
 ---
 
@@ -284,7 +286,7 @@ pdfpost-mcp/
 │   │       ├── instructions.ts          # MCP server instructions
 │   │       ├── result.ts                # JSON/错误/提示格式化
 │   │       ├── server.ts                # createPdfpostMcpServer
-│   │       └── tools/                   # 26 个 tool（workspace/pdf/email/render/deliver/jobs）
+│   │       └── tools/                   # 28 个 tool（workspace/pdf/email/render/deliver/jobs）
 ├── tests/                               # Vitest 单元/协议测试
 ├── scripts/e2e-http.mjs                 # 真实 Next 服务 + 模拟上游 + SDK Client 的 E2E
 ├── docs/clients.md                      # 各 harness 客户端接入配置（仅远程 HTTP）
@@ -309,7 +311,7 @@ npm run test:e2e      # 重新构建并运行 scripts/e2e-http.mjs
 
 1. 本地模拟 PDFPost 上游（实现 workspace/overview/templates/validate/render/batch/deliver 等必要端点，并校验收到的 `Authorization`、`X-PDFPost-Source: mcp`、`User-Agent`；`/render` 按请求体 `output` 返回 PDF 字节或 mock R2 JSON）；
 2. 真实 Next standalone 服务（临时端口、临时 TMPDIR、显式 CORS；无产物目录/公网 URL 配置）；
-3. 官方 MCP SDK 客户端通过 Streamable HTTP 连接，验证：26 个 Tool、成功调用、错误透传、`render_pdf` 默认 stream 返回 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传上游 R2 `downloadUrl` 与 `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、`/api/artifacts/*` 返回 404、客户端断连取消上游请求、CORS 允许来源与回退 Key、服务健康。
+3. 官方 MCP SDK 客户端通过 Streamable HTTP 连接，验证：28 个 Tool、成功调用、错误透传、`render_pdf` 默认 stream 返回 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传上游 R2 `downloadUrl` 与 `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、`/api/artifacts/*` 返回 404、客户端断连取消上游请求、CORS 允许来源与回退 Key、服务健康。
 
 测试设计说明：
 

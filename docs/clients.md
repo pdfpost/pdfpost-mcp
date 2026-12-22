@@ -15,7 +15,7 @@ PDFPost MCP 是**我们托管的远程 Streamable HTTP 服务**，不提供 stdi
 
 - API Key 格式：`ppk_` + 43 位 base64url，共 47 字符；在 PDFPost 控制台 Settings → API Keys 创建，按需勾选 Scope。
 - 服务端会为每个上游请求自动加 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`，PDFPost 统计归类为 `agent` 来源；客户端无需自行伪造。
-- 工具名不带前缀（`get_workspace`、`render_pdf` 等 26 个）；在 DSH、Claude Code、Codex 等客户端中通常显示为 `mcp__pdfpost__<tool>`。
+- 工具名不带前缀（`get_workspace`、`render_pdf` 等 28 个）；在 DSH、Claude Code、Codex 等客户端中通常显示为 `mcp__pdfpost__<tool>`。
 - `render_pdf` 默认 `output: "stream"`：PDF 作为 MCP embedded resource（`application/pdf`，base64）返回，不产生 URL；DSH 等不消费 embedded resource 的客户端应传 `output: "artifact"` 获取 PDFPost 上游 R2 的短时 `downloadUrl`（同时返回 `resource_link`），或使用 `render_pdf_batch` 走上游 R2 ZIP 链接。MCP 服务端不保存 PDF、不托管下载链接。
 - 浏览器直连默认被 CORS 拒绝（`403 forbidden_origin`）；如确有浏览器型客户端，需由服务端配置 `PDFPOST_MCP_CORS_ORIGINS`。CLI/harness 不发送 `Origin`，不受影响。
 - 服务不提供 OAuth，不要配置 `oauth` 字段；OAuth 与 `Authorization` 头不能同时存在。

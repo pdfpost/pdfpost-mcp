@@ -1,6 +1,6 @@
 # pdfpost-mcp — PDFPost 托管 MCP Server 指南
 
-> **项目定位**：PDFPost 对外 **托管 MCP（Model Context Protocol）服务端**，把 Open API（`/api/v1/*`）封装成 26 个标准 Tool，供 DeepSeek Harness、Claude Code、Codex CLI、Cursor、VS Code、Cline、Windsurf/Devin 等 harness 客户端远程连接。
+> **项目定位**：PDFPost 对外 **托管 MCP（Model Context Protocol）服务端**，把 Open API（`/api/v1/*`）封装成 28 个标准 Tool，供 DeepSeek Harness、Claude Code、Codex CLI、Cursor、VS Code、Cline、Windsurf/Devin 等 harness 客户端远程连接。
 > **产品边界（已确认）**：只提供我们托管的 Streamable HTTP 服务；鉴权只走 PDFPost API Key；**不提供 OAuth，不提供 stdio / 本地 npm 客户端包**。
 > **技术栈**：Next.js 16.4.6（App Router / Node runtime，Turbopack）+ 官方 `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 3.25。
 > **默认地址**：HTTP `http://127.0.0.1:3001`，MCP 端点 `POST /api/mcp`（别名 `/mcp`）；生产示例 `https://mcp.pdfpost.app/api/mcp`。
@@ -30,7 +30,7 @@
 | `src/lib/mcp/result.ts` | 成功/API 错误/传输错误/本地错误 → MCP `CallToolResult`，含 `isError`、`structuredContent`、`hint` |
 | `src/lib/mcp/http-utils.ts` | CORS 默认拒绝、响应头与 JSON 错误 |
 | `src/lib/mcp/server.ts`、`instructions.ts` | MCP Server 元数据与 instructions（≤32 KiB） |
-| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 26 个 Tool 注册：Zod 严格输入 schema + 调用上游 |
+| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 28 个 Tool 注册：Zod 严格输入 schema + 调用上游 |
 | `src/lib/mcp/tools/render-result.ts` | `render_pdf` 结果构建：`stream` → embedded PDF resource；`artifact` → 上游 R2 JSON + resource_link（校验 `downloadUrl`） |
 | `tests/` | Vitest：config、api-key、api-client、http-utils、tools（InMemory MCP 协议） |
 | `scripts/e2e-http.mjs` | 真实 Next standalone 服务 + 模拟上游 + SDK Client 的 HTTP 端到端测试 |
@@ -40,7 +40,7 @@
 
 ## 3. 关键约束（改前必读）
 
-1. **26 个 Tool 与 Open API 端点严格对应**：新增/删除端点时必须同时更新工具、README 工具表、`docs/clients.md`、测试中的 `EXPECTED_TOOLS` 与路由表，以及根 `agents.md`。当前工具名与 Scope 映射见 README §3。
+1. **28 个 Tool 与 Open API 端点严格对应**：新增/删除端点时必须同时更新工具、README 工具表、`docs/clients.md`、测试中的 `EXPECTED_TOOLS` 与路由表，以及根 `agents.md`。当前工具名与 Scope 映射见 README §3。
 2. **草稿写边界不可放松**：禁止新增发布/启用/禁用/删除/复制/路由元数据修改类 Tool；`create_*_template` 只创建未上线模板 + 初始草稿；`update_*_draft` 只允许 `draft`。渲染/校验/投递要求已启用且已发布版本。
 3. **API Key 安全红线**：绝不写日志、回显、放入 URL、错误消息或 structuredContent；不要记录 `Authorization`；不要新增将 Key 存入磁盘/数据库/全局缓存的逻辑；上游请求 `redirect: 'error'`。**API Key 是唯一鉴权方式，不引入 OAuth/Cookie/Session。**
 4. **不自动重试非幂等请求**：渲染/投递/建模板可能扣配额；重试由 Agent 复用 `Idempotency-Key` 完成。`api-client.ts` 单次 `fetch`；超时覆盖响应体读取，客户端断开/取消信号会中止上游请求。
@@ -91,9 +91,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3001/api/mcp \
 
 ## 5. 测试与验收要点
 
-- `tests/tools.test.ts`：26 个工具注册与 annotations、JSON 工具的路由/查询/请求体/幂等头映射、严格 schema 与 240 字符 filenameRule、错误映射、请求信号取消、会话可恢复、`render_pdf` 的 stream（`output: "stream"`、embedded PDF、无 URL/存储、文件名净化）与 artifact（`output: "artifact"`、上游 JSON 原样透传、`resource_link`、无效 `downloadUrl` → `isError`、无 embedded PDF/本地存储、拒绝 `includePdfBase64`/`savePath`）交付。
+- `tests/tools.test.ts`：28 个工具注册与 annotations、JSON 工具的路由/查询/请求体/幂等头映射、严格 schema 与 240 字符 filenameRule、持久化 R2 模板素材上传校验与 hint、错误映射、请求信号取消、会话可恢复、`render_pdf` 的 stream（`output: "stream"`、embedded PDF、无 URL/存储、文件名净化）与 artifact（`output: "artifact"`、上游 JSON 原样透传、`resource_link`、无效 `downloadUrl` → `isError`、无 embedded PDF/本地存储、拒绝 `includePdfBase64`/`savePath`）交付。
 - `tests/api-client.test.ts`：鉴权/来源/UA 头、JSON/PDF 响应、错误元数据、429、超时（含响应体卡住）/取消/网络失败、`redirect: 'error'`、不重试。
-- `scripts/e2e-http.mjs`：必须覆盖真实 Next standalone、`/mcp` 别名、401/403/405、CORS 允许来源、`X-PDFPost-API-Key` 回退、`/api/artifacts/*` 404、26 工具列表、成功与错误调用、`render_pdf` 默认 stream 的 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传 mock R2 `downloadUrl` + `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、客户端断连取消上游、服务健康；mock 上游需校验 `X-PDFPost-Source: mcp`。
+- `scripts/e2e-http.mjs`：必须覆盖真实 Next standalone、`/mcp` 别名、401/403/405、CORS 允许来源、`X-PDFPost-API-Key` 回退、`/api/artifacts/*` 404、28 工具列表、持久化 R2 模板素材上传工具、成功与错误调用、`render_pdf` 默认 stream 的 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传 mock R2 `downloadUrl` + `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、客户端断连取消上游、服务健康；mock 上游需校验 `X-PDFPost-Source: mcp`。
 - 涉及 `pdfpost-api` 契约变化时：先核对上游源码/文档，再更新工具与测试，最后跑 `npm run typecheck && npm test && npm run build && npm run test:e2e`。
 
 ---

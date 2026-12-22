@@ -309,6 +309,67 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
   );
 
   server.registerTool(
+    'create_pdf_template_asset_upload_token',
+    {
+      title: 'Create persistent template asset upload slot',
+      description:
+        'Step 1 of 2 to upload a persistent R2 template image asset (`templates:write`, 30 token requests/min/workspace). Allowed MIME types: image/png, image/jpeg, image/gif, image/webp (<= 5 MiB / 5242880 bytes) and image/svg+xml (<= 1 MiB / 1048576 bytes). PUT the raw image bytes to the returned uploadUrl (120s TTL) with the exact requiredHeaders, then call confirm_pdf_template_asset_upload with uploadToken to receive assetRef (`asset:<sha256>`). Asset deletion remains console-only.',
+      inputSchema: z
+        .object({
+          contentType: z
+            .enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
+            .describe('Image MIME type: image/png, image/jpeg, image/gif, image/webp, or image/svg+xml.'),
+          contentLength: z
+            .number()
+            .int()
+            .min(1)
+            .max(5242880)
+            .describe('Exact byte length of the image file (1..5242880; SVG capped at 1048576 bytes server-side).'),
+        })
+        .strict(),
+      annotations: writeAnnotations(false),
+    },
+    async (args, extra) =>
+      runTool('create_pdf_template_asset_upload_token', async () => {
+        const res = await ctx.api.requestJson('POST', '/templates/assets/upload-token', {
+          body: {
+            contentType: args.contentType,
+            contentLength: args.contentLength,
+          },
+          signal: extra.signal,
+        });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'confirm_pdf_template_asset_upload',
+    {
+      title: 'Confirm persistent template asset upload',
+      description:
+        'Step 2 of 2 to persist an uploaded template image asset in R2 (`templates:write`). Verifies the staged object length, magic bytes, dimensions/SVG safety, promotes it with per-workspace SHA-256 deduplication, and returns assetRef (`asset:<sha256>`) usable directly in PDF template draft image elements and variable defaults. Note: Open API responses omit console-only previewUrl.',
+      inputSchema: z
+        .object({
+          uploadToken: z
+            .string()
+            .min(1)
+            .max(8192)
+            .describe('Opaque uploadToken returned by create_pdf_template_asset_upload_token.'),
+        })
+        .strict(),
+      annotations: writeAnnotations(false),
+    },
+    async (args, extra) =>
+      runTool('confirm_pdf_template_asset_upload', async () => {
+        const res = await ctx.api.requestJson('POST', '/templates/assets/confirm', {
+          body: { uploadToken: args.uploadToken },
+          signal: extra.signal,
+        });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
     'get_pdf_template_logs',
     {
       title: 'Get PDF template logs',
