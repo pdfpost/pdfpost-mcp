@@ -105,11 +105,13 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
           layout: jsonObjectSchema
             .optional()
             .describe(
-              'Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings ({{ var | upcase }}, {% if ... %}...{% endif %}, {% for %}, {% assign %}; max 1 KiB non-image / 512 KiB image bound strings). Omit for a blank A4 draft or when cloning.',
+              'Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings ({{ var | upcase }}, {% if ... %}...{% endif %}, {% for %}, {% assign %}; max 1 KiB non-image / 512 KiB image bound strings). Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>. Omit for a blank A4 draft or when cloning.',
             ),
           variables: variablesSchema.optional(),
           computed: computedSchema.optional(),
-          sampleData: jsonObjectSchema.optional().describe('Sample data object, up to 512 KiB.'),
+          sampleData: jsonObjectSchema
+            .optional()
+            .describe('Sample data object, up to 512 KiB. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>.'),
         })
         .strict(),
       annotations: writeAnnotations(false),
@@ -196,11 +198,13 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
           layout: jsonObjectSchema
             .optional()
             .describe(
-              'Direct-authoring Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. When present, direct mode is used; a supplied sourceVersionId is still validated and recorded as lineage.',
+              'Direct-authoring Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>. When present, direct mode is used; a supplied sourceVersionId is still validated and recorded as lineage.',
             ),
           variables: variablesSchema.optional().describe('Variable schema map used with layout; defaults to {}.'),
           computed: computedSchema.optional(),
-          sampleData: jsonObjectSchema.optional().describe('Sample data object, up to 512 KiB.'),
+          sampleData: jsonObjectSchema
+            .optional()
+            .describe('Sample data object, up to 512 KiB. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>.'),
         })
         .strict(),
       annotations: writeAnnotations(false),
@@ -241,7 +245,7 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .optional()
             .describe('Scene JSON schema version. Defaults to 2 when omitted; re-send the existing version if it is not 2.'),
           layout: jsonObjectSchema.describe(
-            'Complete replacement Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings.',
+            'Complete replacement Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>.',
           ),
           variables: variablesSchema.describe('Complete replacement variable schema map; pass {} to clear.'),
           computed: computedSchema
@@ -249,7 +253,7 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .describe('Replacement computed formulas. Omitting it or passing null clears computed formulas; re-send the existing value to preserve them.'),
           sampleData: jsonObjectSchema
             .optional()
-            .describe('Replacement sample data object; omit to preserve the existing sampleData.'),
+            .describe('Replacement sample data object (up to 512 KiB; inline data: URLs are forbidden); omit to preserve the existing sampleData.'),
           changelog: z.string().max(500).optional().describe('Changelog; omit to preserve the existing changelog.'),
         })
         .strict(),

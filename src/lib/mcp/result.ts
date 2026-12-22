@@ -94,8 +94,16 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
     case 'invalid_template_params':
     case 'invalid_render_params':
       return 'Fix the parameter values described above; no quota was consumed for a validation failure.';
-    case 'template_schema_invalid':
-      return 'Fix the static validation errors reported in `errors` (Scene JSON v2 schema, controlled Shopify Liquid syntax, computed formulas, maxLength <= 1024, no dynamic object types) and retry; no quota was consumed.';
+    case 'template_schema_invalid': {
+      const errs = Array.isArray(body.errors) ? body.errors : [];
+      const hasInlineDataUrl = errs.some(
+        (e) => isRecord(e) && e.code === 'inline_data_url_forbidden',
+      );
+      if (hasInlineDataUrl) {
+        return 'Inline `data:` URLs are forbidden in PDF template layout, variable defaults, and sampleData. Upload static image/webp or image/svg+xml (<= 5 MiB) via create_pdf_template_asset_upload_token + confirm_pdf_template_asset_upload and reference `asset:<sha256>` (or `builtin:<slug>/<rel>`), then retry; no quota was consumed.';
+      }
+      return 'Fix the static validation errors reported in `errors` (Scene JSON v2 schema, controlled Shopify Liquid syntax, computed formulas, maxLength <= 1024, no dynamic object types, no inline `data:` URLs) and retry; no quota was consumed.';
+    }
     case 'schema_validation_failed':
       return 'Fix the data fields reported in `fields`/`errors`, then retry; schema validation failures consume no quota.';
     case 'variable_schema_conflict':
