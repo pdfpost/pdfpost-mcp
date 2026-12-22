@@ -97,7 +97,7 @@ Accept: application/json, text/event-stream
 | 8 | `create_pdf_template_version` | `POST /templates/{id}/versions` | `templates:write` | 直写 `layout` 或克隆 `sourceVersionId`；单草稿约束 |
 | 9 | `update_pdf_template_draft` | `PUT /templates/{id}/versions/{version_id}` | `templates:write` | 仅 draft 可写；`layout`/`variables` 必填 |
 | 10 | `preview_pdf_template_version` | `POST /templates/{id}/versions/{version_id}/preview` | `templates:read` | 纯 SVG 预览，0 PDF 配额；30 次/小时/空间 |
-| 11 | `create_pdf_template_asset_upload_token` | `POST /templates/assets/upload-token` | `templates:write` | 持久化模板素材 R2 上传第 1 步：签发 120s PUT URL（PNG/JPG/GIF/WebP ≤5 MiB，SVG ≤1 MiB；30 次/分/空间） |
+| 11 | `create_pdf_template_asset_upload_token` | `POST /templates/assets/upload-token` | `templates:write` | 持久化模板素材 R2 上传第 1 步：签发 120s PUT URL（静态 `image/webp` / `image/svg+xml`，均 ≤5 MiB；30 次/分/空间） |
 | 12 | `confirm_pdf_template_asset_upload` | `POST /templates/assets/confirm` | `templates:write` | 持久化模板素材 R2 上传第 2 步：校验、去重并晋升为 `asset:<sha256>`（删除仅控制台） |
 | 13 | `get_pdf_template_logs` | `GET /templates/{id}/logs` | `logs:read` | 最近 ≤100 条审计日志 |
 | 14 | `list_email_templates` | `GET /email-templates` | `templates:read` + Pro+ | 默认 `status=enabled`；Free 返回 `plan_email_not_supported` |
@@ -109,7 +109,7 @@ Accept: application/json, text/event-stream
 | 20 | `update_email_template_draft` | `PUT /email-templates/{id}/versions/{version_id}` | `templates:write` + Pro+ | 仅 draft 可写；全量替换语义见下 |
 | 21 | `get_email_template_logs` | `GET /email-templates/{id}/logs` | `logs:read` + Pro+ | 最近 ≤100 条，收件人强制脱敏 |
 | 22 | `validate_render` | `POST /validate` | `render` 或 `templates:read` | 零扣费干跑校验（单对象或数组），不写审计 |
-| 23 | `create_render_batch_token` | `POST /render/batch-token` | `render` | 临时 WebP 上传槽（仅 `image/webp`，≤512 KiB，≤200 张） |
+| 23 | `create_render_batch_token` | `POST /render/batch-token` | `render` | 临时图片上传槽（静态 `image/webp` / `image/svg+xml`，均 ≤5 MiB，≤200 张） |
 | 24 | `render_pdf` | `POST /render` | `render` | 同步单条 PDF，消耗 1 配额；默认 `output=stream` 返回 embedded PDF；`output=artifact` 透传上游 R2 `downloadUrl` + `resource_link` |
 | 25 | `render_pdf_batch` | `POST /render/batch` | `render` | 异步 JSON 数组批量渲染，202 + `jobId`，产物为 ZIP |
 | 26 | `deliver_email` | `POST /deliver` | `email` + Pro+ | 单封高优异步投递，202 + `jobId` |

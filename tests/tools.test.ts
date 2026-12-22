@@ -293,10 +293,10 @@ describe('tool → Open API routing', () => {
       },
       {
         name: 'create_pdf_template_asset_upload_token',
-        args: { contentType: 'image/png', contentLength: 2048 },
+        args: { contentType: 'image/webp', contentLength: 2048 },
         method: 'POST',
         pathname: '/api/v1/templates/assets/upload-token',
-        body: { contentType: 'image/png', contentLength: 2048 },
+        body: { contentType: 'image/webp', contentLength: 2048 },
       },
       {
         name: 'confirm_pdf_template_asset_upload',
@@ -603,8 +603,12 @@ describe('persistent template asset upload tools', () => {
     try {
       for (const bad of [
         { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'application/pdf', contentLength: 100 } },
-        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 0 } },
-        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 5242881 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 100 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/webp', contentLength: 0 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/webp', contentLength: 5242881 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/svg+xml', contentLength: 5242881 } },
+        { name: 'create_render_batch_token', arguments: { files: [{ clientRef: 'legacy.png', contentType: 'image/png', contentLength: 100 }] } },
+        { name: 'create_render_batch_token', arguments: { files: [{ clientRef: 'big.svg', contentType: 'image/svg+xml', contentLength: 5242881 }] } },
         { name: 'confirm_pdf_template_asset_upload', arguments: { uploadToken: '' } },
       ]) {
         const result = await callTool(client, bad);
@@ -1004,8 +1008,12 @@ describe('persistent template asset upload tools', () => {
     try {
       for (const bad of [
         { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'application/pdf', contentLength: 100 } },
-        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 0 } },
-        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 5242881 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/png', contentLength: 100 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/webp', contentLength: 0 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/webp', contentLength: 5242881 } },
+        { name: 'create_pdf_template_asset_upload_token', arguments: { contentType: 'image/svg+xml', contentLength: 5242881 } },
+        { name: 'create_render_batch_token', arguments: { files: [{ clientRef: 'legacy.png', contentType: 'image/png', contentLength: 100 }] } },
+        { name: 'create_render_batch_token', arguments: { files: [{ clientRef: 'big.svg', contentType: 'image/svg+xml', contentLength: 5242881 }] } },
         { name: 'confirm_pdf_template_asset_upload', arguments: { uploadToken: '' } },
       ]) {
         const result = await callTool(client, bad);

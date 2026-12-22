@@ -103,7 +103,7 @@ export const batchTokenSchema = z
   .min(1)
   .max(8192)
   .describe(
-    'Optional batchToken from create_render_batch_token, required when data references temporary tmp:{batchId}/{fileId}.webp images.',
+    'Optional batchToken from create_render_batch_token, required when data references temporary tmp:{batchId}/{fileId}.{webp|svg} images.',
   );
 
 export const attachmentSlotSchema = z

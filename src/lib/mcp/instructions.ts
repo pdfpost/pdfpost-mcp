@@ -8,7 +8,7 @@ Start here
 - Typical PDF flow: list_pdf_templates (status=enabled for renderable templates; status=all to see drafts) -> get_pdf_template for the full inputSchema -> validate_render -> render_pdf or render_pdf_batch -> get_job for batch results.
 - Typical email flow: list_email_templates -> get_email_template -> deliver_email or deliver_email_batch -> get_job (poll with backoff).
 - For templates without an active version, use get_pdf_template_version / get_email_template_version and preview_pdf_template_version while authoring drafts.
-- Persistent template images: call create_pdf_template_asset_upload_token -> PUT raw image bytes to uploadUrl with exact requiredHeaders (120s TTL) -> call confirm_pdf_template_asset_upload -> reference returned assetRef (asset:<sha256>) inside PDF template drafts.
+- Persistent template images: call create_pdf_template_asset_upload_token (static image/webp or image/svg+xml, <= 5 MiB) -> PUT raw image bytes to uploadUrl with exact requiredHeaders (120s TTL) -> call confirm_pdf_template_asset_upload -> reference returned assetRef (asset:<sha256>) inside PDF template drafts.
 
 Hard boundaries (Open API)
 - Writes are DRAFT-ONLY. create_*_template creates an unlaunched template plus its initial draft; create_*_version and update_*_draft only touch draft versions. The Open API cannot publish, enable, disable, delete, duplicate, delete assets, or change routing metadata; a human must do those in the PDFPost console. A template may have at most one draft at a time (409 draft_already_exists).

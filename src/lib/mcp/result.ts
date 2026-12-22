@@ -127,17 +127,18 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
       return 'Inline typst/scene payloads are forbidden on the Open API; reference a published templateId instead.';
     case 'render_batch_token_invalid':
       return 'The batchToken is missing/invalid or does not belong to this workspace. Call create_render_batch_token again and use the returned token.';
+    case 'temp_asset_invalid_webp':
     case 'temp_asset_etag_mismatch':
     case 'temp_asset_too_large':
     case 'temp_asset_protocol_forbidden':
-      return 'Temporary images must be uploaded through create_render_batch_token as image/webp (<=512 KiB) with the exact headers/ETag, and referenced via tmp:{batchId}/{fileId}.webp.';
+      return 'Temporary images must be uploaded through create_render_batch_token as static image/webp or image/svg+xml (<=5 MiB / 5242880 bytes) with the exact headers/ETag, and referenced via tmp:{batchId}/{fileId}.{webp|svg}.';
     case 'render_timeout':
     case 'render_failed':
       return 'The render failed or timed out upstream. Check the template/data and retry with an idempotencyKey if appropriate.';
     case 'asset_invalid_format':
-      return 'Use a supported image MIME type (image/png, image/jpeg, image/gif, image/webp, image/svg+xml) and ensure the uploaded bytes match the declared contentType and contentLength.';
+      return 'Use a supported image MIME type (static image/webp or image/svg+xml) and ensure the uploaded bytes match the declared contentType and contentLength.';
     case 'asset_too_large':
-      return 'Template assets allow up to 5 MiB (5242880 bytes) for PNG/JPEG/GIF/WebP and 1 MiB (1048576 bytes) for SVG. Compress or resize the image and retry.';
+      return 'Template assets allow up to 5 MiB (5242880 bytes) for both image/webp and image/svg+xml. Compress or resize the image and retry.';
     case 'asset_upload_token_invalid':
       return 'The uploadToken is invalid, expired (120s TTL), from another channel, or issued by a different API key/workspace. Call create_pdf_template_asset_upload_token again.';
     case 'asset_upload_not_found':

@@ -313,18 +313,18 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
     {
       title: 'Create persistent template asset upload slot',
       description:
-        'Step 1 of 2 to upload a persistent R2 template image asset (`templates:write`, 30 token requests/min/workspace). Allowed MIME types: image/png, image/jpeg, image/gif, image/webp (<= 5 MiB / 5242880 bytes) and image/svg+xml (<= 1 MiB / 1048576 bytes). PUT the raw image bytes to the returned uploadUrl (120s TTL) with the exact requiredHeaders, then call confirm_pdf_template_asset_upload with uploadToken to receive assetRef (`asset:<sha256>`). Asset deletion remains console-only.',
+        'Step 1 of 2 to upload a persistent R2 template image asset (`templates:write`, 30 token requests/min/workspace). Allowed MIME types: image/webp (static) and image/svg+xml (both <= 5 MiB / 5242880 bytes). PUT the raw image bytes to the returned uploadUrl (120s TTL) with the exact requiredHeaders, then call confirm_pdf_template_asset_upload with uploadToken to receive assetRef (`asset:<sha256>`). Asset deletion remains console-only.',
       inputSchema: z
         .object({
           contentType: z
-            .enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
-            .describe('Image MIME type: image/png, image/jpeg, image/gif, image/webp, or image/svg+xml.'),
+            .enum(['image/webp', 'image/svg+xml'])
+            .describe('Image MIME type: image/webp (static) or image/svg+xml.'),
           contentLength: z
             .number()
             .int()
             .min(1)
             .max(5242880)
-            .describe('Exact byte length of the image file (1..5242880; SVG capped at 1048576 bytes server-side).'),
+            .describe('Exact byte length of the image file (1..5242880).'),
         })
         .strict(),
       annotations: writeAnnotations(false),

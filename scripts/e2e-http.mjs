@@ -50,11 +50,11 @@ async function startMock() {
     'GET /api/v1/templates': () => [200, { items: [{ id: TPL, name: 'E2E Invoice', status: 'enabled', activeVersionId: VER }], nextCursor: null }],
     'POST /api/v1/validate': (r) => [200, { valid: true, errors: [], warnings: [], templateId: r.body?.templateId ?? null, templateVersionId: VER }],
     'POST /api/v1/templates/assets/upload-token': (r) => [200, {
-      uploadUrl: `https://mock-r2.test/tmp/assets/${WS}/abc123.png?sig=mock`,
+      uploadUrl: `https://mock-r2.test/tmp/assets/${WS}/abc123.webp?sig=mock`,
       method: 'PUT',
-      requiredHeaders: { 'content-type': r.body?.contentType ?? 'image/png', 'content-length': String(r.body?.contentLength ?? 0) },
+      requiredHeaders: { 'content-type': r.body?.contentType ?? 'image/webp', 'content-length': String(r.body?.contentLength ?? 0) },
       uploadToken: 'tok_e2e_asset_1',
-      stagingKey: `tmp/assets/${WS}/abc123.png`,
+      stagingKey: `tmp/assets/${WS}/abc123.webp`,
       maxBytes: 5242880,
       expiresInSecs: 120,
       expiresAt: '2027-02-25T02:30:00Z',
@@ -62,8 +62,8 @@ async function startMock() {
     'POST /api/v1/templates/assets/confirm': () => [200, {
       assetRef: `asset:${'a'.repeat(64)}`,
       sha256: 'a'.repeat(64),
-      mimeType: 'image/png',
-      byteSize: 67,
+      mimeType: 'image/webp',
+      byteSize: 44,
       width: 1,
       height: 1,
       deduplicated: false,
@@ -309,11 +309,11 @@ async function main() {
   pass('MCP HTTP: client abort cancels the upstream render request; server stays healthy');
   const batch = (await call('render_pdf_batch', { templateId: TPL, data: [{ invoiceNo: 'INV-001' }, { invoiceNo: 'INV-002' }], filenameRule: 'INV-{{invoiceNo}}.pdf' })).structuredContent;
   assert.equal(batch.jobId, 'job_batch_e2e', 'batch jobId');
-  const assetTok = (await call('create_pdf_template_asset_upload_token', { contentType: 'image/png', contentLength: 67 })).structuredContent;
+  const assetTok = (await call('create_pdf_template_asset_upload_token', { contentType: 'image/webp', contentLength: 44 })).structuredContent;
   assert.equal(assetTok.uploadToken, 'tok_e2e_asset_1', 'asset upload token');
   const assetConfirmed = (await call('confirm_pdf_template_asset_upload', { uploadToken: assetTok.uploadToken })).structuredContent;
   assert.equal(assetConfirmed.assetRef, `asset:${'a'.repeat(64)}`, 'confirmed assetRef');
-  assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/upload-token').body, { contentType: 'image/png', contentLength: 67 }, 'upload-token upstream body');
+  assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/upload-token').body, { contentType: 'image/webp', contentLength: 44 }, 'upload-token upstream body');
   assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/confirm').body, { uploadToken: 'tok_e2e_asset_1' }, 'confirm upstream body');
   pass('MCP HTTP: create_pdf_template_asset_upload_token + confirm_pdf_template_asset_upload -> assetRef');
   const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@example.com', data })).structuredContent;

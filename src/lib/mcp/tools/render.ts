@@ -62,9 +62,9 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     'create_render_batch_token',
     {
-      title: 'Create temporary WebP upload slots',
+      title: 'Create temporary WebP/SVG upload slots',
       description:
-        'Create short-lived signed PUT upload slots for temporary WebP images (`render`). Only image/webp is accepted, 1..524288 bytes per file, up to 200 images per batch (60 token requests/min/workspace). Upload bytes to each slot uploadUrl with the exact requiredHeaders, then pass batchToken plus asset keys (tmp:{batchId}/{fileId}.webp) in render data. Requires the API deployment to have R2 temporary asset storage configured.',
+        'Create short-lived signed PUT upload slots for temporary render images (`render`). Only image/webp (static) and image/svg+xml are accepted, 1..5242880 bytes (5 MiB) per file, up to 200 images per batch (60 token requests/min/workspace). Upload bytes to each slot uploadUrl with the exact requiredHeaders, then pass batchToken plus asset keys (tmp:{batchId}/{fileId}.{webp|svg}) in render data. Requires the API deployment to have R2 temporary asset storage configured.',
       inputSchema: z
         .object({
           existingBatchToken: z
@@ -82,13 +82,15 @@ export function registerRenderTools(server: McpServer, ctx: ToolContext): void {
                     .min(1)
                     .max(120)
                     .describe('Caller-defined reference used to map the returned slot back to your image.'),
-                  contentType: z.literal('image/webp').describe('Only image/webp is accepted on the Open API.'),
+                  contentType: z
+                    .enum(['image/webp', 'image/svg+xml'])
+                    .describe('Only image/webp (static) and image/svg+xml are accepted on the Open API.'),
                   contentLength: z
                     .number()
                     .int()
                     .min(1)
-                    .max(524288)
-                    .describe('Exact byte length of the WebP file, 1..524288.'),
+                    .max(5242880)
+                    .describe('Exact byte length of the WebP or SVG file, 1..5242880.'),
                 })
                 .strict(),
             )
