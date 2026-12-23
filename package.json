@@ -2,6 +2,7 @@
   "name": "@pdfpost/mcp",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Hosted PDFPost MCP server for AI harness clients — Streamable HTTP on Next.js.",
   "type": "module",
   "scripts": {

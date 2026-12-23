@@ -452,9 +452,9 @@ describe('tool → Open API routing', () => {
         name: 'deliver_email',
         args: {
           emailTemplateId: 'E6fG1hI4jK9',
-          to: 'customs@harbor-freight.de',
-          cc: ['ops@northwood-logistics.com'],
-          replyTo: 'customs-desk@northwood-logistics.com',
+          to: 'customs@pdfpost.app',
+          cc: ['ops@pdfpost.app'],
+          replyTo: 'customs-desk@pdfpost.app',
           data: { invoiceNo: 'CI-2026-0812' },
           attachments: [
             {
@@ -469,9 +469,9 @@ describe('tool → Open API routing', () => {
         pathname: '/api/v1/deliver',
         body: {
           emailTemplateId: 'E6fG1hI4jK9',
-          to: 'customs@harbor-freight.de',
-          cc: ['ops@northwood-logistics.com'],
-          replyTo: 'customs-desk@northwood-logistics.com',
+          to: 'customs@pdfpost.app',
+          cc: ['ops@pdfpost.app'],
+          replyTo: 'customs-desk@pdfpost.app',
           data: { invoiceNo: 'CI-2026-0812' },
           attachments: [
             {
@@ -489,8 +489,8 @@ describe('tool → Open API routing', () => {
           emailTemplateId: 'E6fG1hI4jK9',
           recipients: [
             {
-              to: 'customs-de@harbor-freight.de',
-              cc: ['ops@northwood-logistics.com'],
+              to: 'customs-de@pdfpost.app',
+              cc: ['ops@pdfpost.app'],
               data: { invoiceNo: 'CI-2026-0812' },
             },
           ],
@@ -503,8 +503,8 @@ describe('tool → Open API routing', () => {
           emailTemplateId: 'E6fG1hI4jK9',
           recipients: [
             {
-              to: 'customs-de@harbor-freight.de',
-              cc: ['ops@northwood-logistics.com'],
+              to: 'customs-de@pdfpost.app',
+              cc: ['ops@pdfpost.app'],
               data: { invoiceNo: 'CI-2026-0812' },
             },
           ],

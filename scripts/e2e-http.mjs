@@ -316,7 +316,7 @@ async function main() {
   assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/upload-token').body, { contentType: 'image/webp', contentLength: 44 }, 'upload-token upstream body');
   assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/confirm').body, { uploadToken: 'tok_e2e_asset_1' }, 'confirm upstream body');
   pass('MCP HTTP: create_pdf_template_asset_upload_token + confirm_pdf_template_asset_upload -> assetRef');
-  const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@example.com', data })).structuredContent;
+  const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@pdfpost.app', data })).structuredContent;
   assert.equal(delivered.jobId, 'job_deliver_e2e', 'deliver jobId');
   assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');
   pass('MCP HTTP: render_pdf_batch + deliver_email -> 202 job responses');

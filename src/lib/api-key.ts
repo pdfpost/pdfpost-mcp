@@ -1,5 +1,5 @@
 /**
- * PDFPost API key format (architecture/apis/api_key.md §1):
+ * PDFPost API key format:
  * `ppk_` + 43 base64url characters (256-bit CSPRNG), 47 characters total.
  */
 export const API_KEY_PREFIX = 'ppk_';

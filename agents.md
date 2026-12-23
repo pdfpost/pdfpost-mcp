@@ -1,82 +1,82 @@
-# pdfpost-mcp — PDFPost 托管 MCP Server 指南
+# pdfpost-mcp — PDFPost Hosted MCP Server Guide
 
-> **项目定位**：PDFPost 对外 **托管 MCP（Model Context Protocol）服务端**，把 Open API（`/api/v1/*`）封装成 28 个标准 Tool，供 DeepSeek Harness、Claude Code、Codex CLI、Cursor、VS Code、Cline、Windsurf/Devin 等 harness 客户端远程连接。
-> **产品边界（已确认）**：只提供我们托管的 Streamable HTTP 服务；鉴权只走 PDFPost API Key；**不提供 OAuth，不提供 stdio / 本地 npm 客户端包**。
-> **技术栈**：Next.js 16.4.6（App Router / Node runtime，Turbopack）+ 官方 `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 3.25。
-> **默认地址**：HTTP `http://127.0.0.1:3001`，MCP 端点 `POST /api/mcp`（别名 `/mcp`）；生产示例 `https://mcp.pdfpost.app/api/mcp`。
-
----
-
-## 1. 架构边界
-
-- **极薄外部适配层**：只通过 `PDFPOST_API_BASE_URL` + API Key（`ppk_*`）访问 `/api/v1/*`；不连接数据库、不读内部表、不调用控制台 Cookie 接口、不耦合 `pdfpost-api` 代码。
-- **HTTP 无状态**：每个 POST 创建独立的 `McpServer` + `WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`；API Key 来自请求头 `Authorization: Bearer ppk_...`（或回退 `X-PDFPost-API-Key`），逐请求转发上游；不持久化、不记录、无 Cookie/OAuth。`request.signal`（客户端断开）与每次调用的 `extra.signal` 都会中止在途上游请求。
-- **来源归因**：`PdfpostApiClient` 固定发送 `X-PDFPost-Source: mcp` 与 `User-Agent: PDFPost-MCP/<version>`；上游归类为 `agent`。
-- **产物交付（两种 output 模式）**：`render_pdf` 把 `output` 原样转发给上游 `POST /api/v1/render`。默认 `output: "stream"`：上游返回 PDF 字节，MCP 作为 embedded resource（`application/pdf`，base64）原样返回，不写盘、不生成 URL；`output: "artifact"`：上游写 R2 并返回 `200 application/json`，MCP 把上游 JSON 原样作为 `structuredContent`（`downloadUrl`、`downloadFilename`、`artifactBytes`、`artifactExpiresAt` 等）并附带 `resource_link`，**不保存 PDF、不生成也不托管下载 URL**。**没有 `savePath`、没有可选内嵌 PDF 参数、没有 `/api/artifacts`、没有本地文件/产物模式。** `downloadUrl` 是上游 R2 预签名链接（15 分钟，成品 24h）；MCP 只校验其为非空 http(s) 字符串。
-- **核心不依赖 Next.js**：`src/lib/mcp/**` 可在其他 Node 框架或独立进程中复用；`src/app/**` 仅做路由/HTTP 适配。不要在这层引入业务规则或内部 API。
-- **信任边界**：托管模式下用户的 API Key 会经过本服务（TLS、仅内存转发、不记录）；任何改动不得把 Key 写入磁盘、日志、URL 或缓存；隐私/安全条款需说明这一点。
+> **What this is:** PDFPost's hosted **Model Context Protocol** server, exposing the PDFPost Open API (`/api/v1/*`) as 28 standard tools for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
+> **Product scope:** a hosted Streamable HTTP service only. Authentication is PDFPost API key only. There is **no OAuth, no stdio server, and no local npm client package**.
+> **Stack:** Next.js 16.4.6 (App Router / Node runtime) + official `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 3.25.
+> **Default address:** `http://127.0.0.1:3001`, MCP endpoint `POST /api/mcp` (alias `/mcp`). Production example: `https://mcp.pdfpost.app/api/mcp`.
 
 ---
 
-## 2. 目录结构
+## 1. Architecture boundaries
 
-| 路径 | 职责 |
+- **Thin external adapter.** It reaches `/api/v1/*` only through `PDFPOST_API_BASE_URL` and the caller's API key (`ppk_*`). It does not connect to a database, read internal tables, call console cookie endpoints, or depend on upstream service code.
+- **Stateless over HTTP.** Each POST creates an independent `McpServer` plus `WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`. The API key comes from the request header `Authorization: Bearer ppk_...` (or fallback `X-PDFPost-API-Key`) and is forwarded upstream per request. Nothing is persisted or logged, and there are no cookies or OAuth. Both `request.signal` (client disconnect) and each call's `extra.signal` abort in-flight upstream requests.
+- **Source attribution.** `PdfpostApiClient` always sends `X-PDFPost-Source: mcp` and `User-Agent: PDFPost-MCP/<version>`; upstream reporting classifies the traffic as `agent`.
+- **Delivery modes.** `render_pdf` forwards `output` unchanged to upstream `POST /api/v1/render`. Default `output: "stream"`: the upstream returns PDF bytes and the MCP server returns them as an embedded resource (`application/pdf`, base64) without writing to disk or producing a URL. `output: "artifact"`: the upstream writes to R2 and returns `200 application/json`; the MCP server passes the upstream JSON through unchanged as `structuredContent` (`downloadUrl`, `downloadFilename`, `artifactBytes`, `artifactExpiresAt`, and so on) and attaches a `resource_link`. **The server stores no PDFs and neither generates nor hosts download URLs.** There is no `savePath`, no extra embedded-PDF parameter, no `/api/artifacts`, and no local file/artifact mode. `downloadUrl` is an upstream R2 presigned link (15 minutes; artifact 24 hours); the server only checks that it is a non-empty http(s) string.
+- **Next.js-independent core.** `src/lib/mcp/**` can be reused from another Node framework or a standalone process; `src/app/**` only handles routing/HTTP adaptation. Do not add business rules or internal API calls there.
+- **Trust boundary.** In hosted mode the user's API key transits this service (TLS, memory-only forwarding, no logging). No change may write keys to disk, logs, URLs, or caches; the privacy/security terms must describe this.
+
+---
+
+## 2. Project layout
+
+| Path | Responsibility |
 | :--- | :--- |
-| `src/app/api/mcp/route.ts` | Streamable HTTP 入口：鉴权、CORS、无状态 transport、`POST`/`GET`/`DELETE`/`OPTIONS` |
-| `src/app/api/healthz/route.ts`、`src/app/route.ts` | 健康检查与服务描述 JSON |
-| `src/lib/api-key.ts` | `ppk_<43 base64url>`（47 字符）格式校验与 Header 提取 |
-| `src/lib/config.ts` | 环境变量解析、URL 规范化、进程级缓存 |
-| `src/lib/mcp/api-client.ts` | 上游 `fetch`：Authorization/来源头、超时/中止（含请求体读取）、JSON/PDF、错误与限流 header 解析；**不重试** |
-| `src/lib/mcp/result.ts` | 成功/API 错误/传输错误/本地错误 → MCP `CallToolResult`，含 `isError`、`structuredContent`、`hint` |
-| `src/lib/mcp/http-utils.ts` | CORS 默认拒绝、响应头与 JSON 错误 |
-| `src/lib/mcp/server.ts`、`instructions.ts` | MCP Server 元数据与 instructions（≤32 KiB） |
-| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 28 个 Tool 注册：Zod 严格输入 schema + 调用上游 |
-| `src/lib/mcp/tools/render-result.ts` | `render_pdf` 结果构建：`stream` → embedded PDF resource；`artifact` → 上游 R2 JSON + resource_link（校验 `downloadUrl`） |
-| `tests/` | Vitest：config、api-key、api-client、http-utils、tools（InMemory MCP 协议） |
-| `scripts/e2e-http.mjs` | 真实 Next standalone 服务 + 模拟上游 + SDK Client 的 HTTP 端到端测试 |
-| `docs/clients.md` | 各 harness 客户端远程接入配置（DSH / Claude Code / Codex / Cursor / VS Code / Cline / Windsurf） |
+| `src/app/api/mcp/route.ts` | Streamable HTTP entry: auth, CORS, stateless transport, `POST`/`GET`/`DELETE`/`OPTIONS` |
+| `src/app/api/healthz/route.ts`, `src/app/route.ts` | Health check and service description JSON |
+| `src/lib/api-key.ts` | `ppk_<43 base64url>` (47 characters) format validation and header extraction |
+| `src/lib/config.ts` | Environment parsing, URL normalization, process-level cache |
+| `src/lib/mcp/api-client.ts` | Upstream `fetch`: Authorization/source headers, timeouts/abort (including body reads), JSON/PDF handling, error and rate-limit header parsing; **no retries** |
+| `src/lib/mcp/result.ts` | Success/API error/transport error/local error → MCP `CallToolResult`, with `isError`, `structuredContent`, `hint` |
+| `src/lib/mcp/http-utils.ts` | Default-deny CORS, response headers, JSON errors |
+| `src/lib/mcp/server.ts`, `instructions.ts` | MCP server metadata and instructions (≤32 KiB) |
+| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 28 tool registrations: strict Zod input schemas + upstream calls |
+| `src/lib/mcp/tools/render-result.ts` | `render_pdf` result builder: `stream` → embedded PDF resource; `artifact` → upstream R2 JSON + `resource_link` (validates `downloadUrl`) |
+| `tests/` | Vitest: config, api-key, api-client, http-utils, tools (InMemory MCP protocol) |
+| `scripts/e2e-http.mjs` | HTTP end-to-end test: real Next standalone server + mock upstream + SDK client |
+| `docs/clients.md` | Per-harness client configuration (DSH / Claude Code / Codex / Cursor / VS Code / Cline / Windsurf) |
 
 ---
 
-## 3. 关键约束（改前必读）
+## 3. Key rules (read before changing anything)
 
-1. **28 个 Tool 与 Open API 端点严格对应**：新增/删除端点时必须同时更新工具、README 工具表、`docs/clients.md`、测试中的 `EXPECTED_TOOLS` 与路由表，以及根 `agents.md`。当前工具名与 Scope 映射见 README §3。
-2. **草稿写边界不可放松**：禁止新增发布/启用/禁用/删除/复制/路由元数据修改类 Tool；`create_*_template` 只创建未上线模板 + 初始草稿；`update_*_draft` 只允许 `draft`。渲染/校验/投递要求已启用且已发布版本。
-3. **API Key 安全红线**：绝不写日志、回显、放入 URL、错误消息或 structuredContent；不要记录 `Authorization`；不要新增将 Key 存入磁盘/数据库/全局缓存的逻辑；上游请求 `redirect: 'error'`。**API Key 是唯一鉴权方式，不引入 OAuth/Cookie/Session。**
-4. **不自动重试非幂等请求**：渲染/投递/建模板可能扣配额；重试由 Agent 复用 `Idempotency-Key` 完成。`api-client.ts` 单次 `fetch`；超时覆盖响应体读取，客户端断开/取消信号会中止上游请求。
-5. **错误要可自纠**：预期错误返回 `isError: true` + 结构化 JSON（保留上游 `error`/`requiredScope`/`retryAfterSecs` 等并补 `httpStatus`、`hint`；`result.ts` 对常见领域码给可执行 hint，未知码回退通用提示），不要抛 JSON-RPC 异常导致会话不可用。
-6. **HTTP 无状态/无 SSE**：`GET`/`DELETE` 返回 405；不要引入会话内存或产物存储；如未来支持 SSE，需重新评估 DSH/Claude/Codex 兼容性与产物交付。**不提供 stdio 入口。**
-7. **CORS 默认拒绝**：只有配置 `PDFPOST_MCP_CORS_ORIGINS` 的浏览器 Origin 才放行；CLI/harness 不带 Origin，不受影响。不要默认 `*`。
-8. **产物交付安全**：MCP 不保存 PDF、不提供 `/api/artifacts`、不代理/重写下载链接；`artifact` 模式的 `downloadUrl` 必须由上游 PDFPost 签发并原样透传，仅校验其为非空 http(s) URL，缺失/非法返回 `isError`（`invalid_artifact_response`）；不记录/不打印完整签名 URL；`structuredContent` 必须保留上游 JSON，不发明本地字段或 URL。
-9. **`render_pdf` 输出模式**：`output` 原样进入上游请求体。默认 `output: "stream"` 必须把上游 PDF 字节作为 embedded resource 返回（`delivery: "embedded_resource"`、`embeddedPdf: true`，不产生 `downloadUrl`/`resource_link`，不落盘）；`output: "artifact"` 必须调上游 `requestJson`，透传上游 JSON + `resource_link`（`uri`/`name`/`mimeType`/`size` 来自 `downloadUrl`/`downloadFilename`/`artifactBytes`），不附带 embedded PDF。不新增本地文件写入/`savePath`/可选内嵌 PDF 参数/stdio 落盘逻辑。
-10. **全量替换语义**：`update_pdf_template_draft` 的 `computed` 省略/传 `null` 会清空 computed 公式，`schemaVersion` 省略按 `2`，`sampleData`/`changelog` 省略时保留；`update_email_template_draft` 的 `attachments`/`sampleData`/`changelog` 省略时分别清空为 `[]`/`{}`/`""`。工具描述、schema description 与 README 必须保持这一事实；不要误写为“省略保留”。新增/修改字段前先核对 `pdfpost-api/src/**/versions.rs`。
-11. **上游字段以 `pdfpost-api` 实际 serde 为准**：字段均为 camelCase；`SaveDraftVersionRequest.layout/variables` 必填；`SaveEmailDraftRequest.subject/bodyFormat/bodyContent/variables` 必填；`filenameRule` 硬上限 240 字符（`render_pdf_batch` 与附件槽均已对齐）；`pdfVersionId`（附件槽）不是 `versionId`；直写 `layout` 时 `sourceVersionId` 仍会被校验并记录为血缘。修改工具前先核对 `pdfpost-api/src/**/data_plane.rs`、`versions.rs`、`pdf_render.rs` 与 `schema_merger.rs`。
-12. **Node 版本**：要求 ≥20.9（Next 16 与 Web Standard APIs）；Docker 使用 Node 22。
-13. **不发布本地客户端包**：当前仓库是服务端部署仓库（`private: true`）；不要再添加 `bin`/`tsup`/stdio 打包或 `npx` 使用说明。对外只暴露远程 `POST /api/mcp`。
-14. **上游 `output` 契约对齐**：`pdfpost-api` 的 `POST /api/v1/render` 支持 `output: "stream" | "artifact"`（仅 `render`；默认 `stream`；artifact 成品 24h、预签名 URL 15 分钟；`preview` 不支持；失败码含 `503 asset_storage_not_configured` / `503 artifact_write_failed`），契约见 [../architecture/apis/open_api.md §9.1](../architecture/apis/open_api.md)。MCP 只透传该契约与上游 `downloadUrl`，不保留自建 artifact 存储或 URL。
+1. **The 28 tools map strictly to Open API endpoints.** When adding or removing an endpoint, update the tools, the README tool table, `docs/clients.md`, `EXPECTED_TOOLS` and the route table in tests, and this guide together. Current tool names and scope mapping are in README §3.
+2. **Draft write boundary.** Do not add publish/enable/disable/delete/duplicate/routing-metadata tools. `create_*_template` creates an unpublished template plus its first draft; `update_*_draft` accepts drafts only. Rendering, validation, and delivery require an enabled template with a published version.
+3. **API key security.** Never log, echo, put in a URL, error message, or `structuredContent`; never log `Authorization`; never add code that stores keys on disk, in a database, or in global caches. Upstream requests use `redirect: 'error'`. **API key is the only auth method; no OAuth, cookies, or sessions.**
+4. **No automatic retries of non-idempotent requests.** Rendering, delivery, and template creation may consume quota; agents retry by reusing `Idempotency-Key`. `api-client.ts` issues a single `fetch`; the timeout covers body reads, and client disconnect or cancellation aborts upstream requests.
+5. **Self-correcting errors.** Expected errors return `isError: true` with structured JSON (keeping upstream `error`/`requiredScope`/`retryAfterSecs` and adding `httpStatus`, `hint`; `result.ts` gives actionable hints for common domain codes and a generic fallback for unknown ones). Do not throw JSON-RPC exceptions that break the session.
+6. **Stateless, no SSE.** `GET`/`DELETE` return 405. Do not introduce session memory or artifact storage. Supporting SSE later means re-evaluating client compatibility (DSH/Claude/Codex) and artifact delivery. **No stdio entry point.**
+7. **CORS is deny-by-default.** Only browser origins listed in `PDFPOST_MCP_CORS_ORIGINS` are allowed; CLI/harness clients send no `Origin` and are unaffected. Never default to `*`.
+8. **Artifact delivery security.** The server stores no PDFs, exposes no `/api/artifacts`, and never proxies or rewrites download links. In `artifact` mode the `downloadUrl` must be issued by upstream PDFPost and passed through unchanged; validate only that it is a non-empty http(s) URL, returning `isError` (`invalid_artifact_response`) if missing or malformed. Never log or print full signed URLs. `structuredContent` must preserve the upstream JSON; do not invent local fields or URLs.
+9. **`render_pdf` output modes.** `output` goes into the upstream request body unchanged. Default `output: "stream"` must return the upstream PDF bytes as an embedded resource (`delivery: "embedded_resource"`, `embeddedPdf: true`; no `downloadUrl`/`resource_link`, nothing written to disk). `output: "artifact"` must call upstream `requestJson` and pass through upstream JSON plus `resource_link` (`uri`/`name`/`mimeType`/`size` from `downloadUrl`/`downloadFilename`/`artifactBytes`), with no embedded PDF. Do not add local file writes, `savePath`, extra embedded-PDF parameters, or stdio disk output.
+10. **Replace semantics.** For `update_pdf_template_draft`, omitting `computed` or passing `null` clears all computed formulas, omitted `schemaVersion` defaults to `2`, and omitted `sampleData`/`changelog` keep existing values. For `update_email_template_draft`, omitted `attachments`/`sampleData`/`changelog` reset to `[]`/`{}`/`""` respectively. Tool descriptions, schema descriptions, and the README must state these semantics; do not describe omitted fields as "kept". Check the current Open API reference before changing tool fields.
+11. **Upstream fields are camelCase.** `SaveDraftVersionRequest.layout/variables` are required; `SaveEmailDraftRequest.subject/bodyFormat/bodyContent/variables` are required; `filenameRule` is capped at 240 characters (both `render_pdf_batch` and attachment slots); the attachment slot field is `pdfVersionId`, not `versionId`; when writing `layout` directly, `sourceVersionId` is still validated and recorded as lineage. Check the current Open API reference before changing tools.
+12. **Node version.** Requires ≥20.9 (Next 16 and Web Standard APIs); Docker uses Node 22.
+13. **No local client package.** This is a server deployment repository (`private: true` in `package.json`). Do not add `bin`/`tsup`/stdio packaging or `npx` instructions. Expose only the remote `POST /api/mcp`.
+14. **Upstream `output` contract.** `POST /api/v1/render` supports `output: "stream" | "artifact"` (`render` only; default `stream`; artifacts live 24 hours and presigned URLs 15 minutes; `preview` is unsupported; failures include `503 asset_storage_not_configured` / `503 artifact_write_failed`). The MCP server passes this contract and the upstream `downloadUrl` through; it keeps no artifact storage or URL of its own.
 
 ---
 
-## 4. 常用命令
+## 4. Common commands
 
 ```bash
-# 在 pdfpost-mcp/ 目录下执行
+# Run from the pdfpost-mcp/ directory
 npm install
 npm run dev          # http://127.0.0.1:3001
 npm run typecheck
-npm test             # 71 个单元/协议测试
-npm run build        # next build（standalone）
-npm run test:e2e     # 重新构建并跑真实 HTTP 端到端
+npm test             # 80 unit/protocol tests
+npm run build        # next build (standalone)
+npm run test:e2e     # rebuild and run the real HTTP end-to-end test
 npm start            # next start -p 3001
 ```
 
-环境变量见 README §6 与 `.env.example`。本地联调上游：
+Environment variables are documented in README §6 and `.env.example`. Local upstream development:
 
 ```bash
 PDFPOST_API_BASE_URL=http://127.0.0.1:8080/api/v1 npm run dev
 ```
 
-连通性检查：
+Connectivity check:
 
 ```bash
 curl -s http://127.0.0.1:3001/api/healthz
@@ -89,32 +89,30 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3001/api/mcp \
 
 ---
 
-## 5. 测试与验收要点
+## 5. Testing and acceptance points
 
-- `tests/tools.test.ts`：28 个工具注册与 annotations、JSON 工具的路由/查询/请求体/幂等头映射、严格 schema 与 240 字符 filenameRule、持久化 R2 模板素材上传校验与 hint、错误映射、请求信号取消、会话可恢复、`render_pdf` 的 stream（`output: "stream"`、embedded PDF、无 URL/存储、文件名净化）与 artifact（`output: "artifact"`、上游 JSON 原样透传、`resource_link`、无效 `downloadUrl` → `isError`、无 embedded PDF/本地存储、拒绝 `includePdfBase64`/`savePath`）交付。
-- `tests/api-client.test.ts`：鉴权/来源/UA 头、JSON/PDF 响应、错误元数据、429、超时（含响应体卡住）/取消/网络失败、`redirect: 'error'`、不重试。
-- `scripts/e2e-http.mjs`：必须覆盖真实 Next standalone、`/mcp` 别名、401/403/405、CORS 允许来源、`X-PDFPost-API-Key` 回退、`/api/artifacts/*` 404、28 工具列表、持久化 R2 模板素材上传工具、成功与错误调用、`render_pdf` 默认 stream 的 embedded PDF（上游请求体含 `output: "stream"`）、artifact 模式透传 mock R2 `downloadUrl` + `resource_link`（上游请求体含 `output: "artifact"`、无 MCP 托管 URL/本地 PDF 落盘）、客户端断连取消上游、服务健康；mock 上游需校验 `X-PDFPost-Source: mcp`。
-- 涉及 `pdfpost-api` 契约变化时：先核对上游源码/文档，再更新工具与测试，最后跑 `npm run typecheck && npm test && npm run build && npm run test:e2e`。
-
----
-
-## 6. 配置与部署要点
-
-- 服务端只配置 `PDFPOST_API_BASE_URL`、上游超时、CORS、请求体上限等（见 README §6）；**API Key 来自每个客户端请求，不配环境变量**；没有产物目录、TTL、公网 URL 或签名 secret 配置。
-- 多副本：服务完全无状态，不保存产物、不需要共享卷；MCP 请求可任意路由。
-- 反向代理：按常规传递 `Host`/`X-Forwarded-*`；请求体上限 ≥36 MiB（批量载荷可到 32 MiB）；`maxDuration = 600` 与上游超时上限对齐，Serverless 平台可能强制更低。
-- 浏览器直连：默认拒绝；如确需，设置 `PDFPOST_MCP_CORS_ORIGINS` 并在客户端带上 `Authorization`。不要开启 Cookie 凭证。
-- Docker：`./docker-build.sh`；镜像非 root 运行，无需可写产物目录。
-- 对外域名：建议 `https://mcp.pdfpost.app`，配 TLS、限流/WAF、日志脱敏与隐私/安全条款（说明 API Key 经托管服务内存转发、不持久化）。
-- 包当前 `private: true`，定位为服务端部署仓库；不要发布为 `npx` 本地 CLI。
+- `tests/tools.test.ts`: 28 tool registrations and annotations; JSON tool route/query/body/idempotency-header mapping; strict schemas and the 240-character `filenameRule`; persistent R2 template asset upload validation and hints; error mapping; request signal cancellation; session recovery; `render_pdf` stream mode (`output: "stream"`, embedded PDF, no URL/storage, filename sanitization) and artifact mode (`output: "artifact"`, upstream JSON passed through unchanged, `resource_link`, invalid `downloadUrl` → `isError`, no embedded PDF/local storage, rejects `includePdfBase64`/`savePath`).
+- `tests/api-client.test.ts`: auth/source/UA headers, JSON/PDF responses, error metadata, 429, timeout (including stuck response body)/cancellation/network failure, `redirect: 'error'`, no retries.
+- `scripts/e2e-http.mjs` must cover the real Next standalone server, the `/mcp` alias, 401/403/405, allowed CORS origins, `X-PDFPost-API-Key` fallback, `/api/artifacts/*` 404, the 28-tool list, persistent R2 template asset upload tools, successful and error calls, default stream embedded PDF (upstream body includes `output: "stream"`), artifact mode passing through the mock R2 `downloadUrl` plus `resource_link` (upstream body includes `output: "artifact"`, no MCP-hosted URL, no local PDF write), client disconnect cancelling the upstream, and service health. The mock upstream must verify `X-PDFPost-Source: mcp`.
+- When the upstream contract changes, update the tools and tests against the public Open API reference, then run `npm run typecheck && npm test && npm run build && npm run test:e2e`.
 
 ---
 
-## 7. 关联入口
+## 6. Configuration and deployment notes
 
-- 工作区总览：[../agents.md](../agents.md)
-- 上游契约：[../architecture/apis/api_key.md](../architecture/apis/api_key.md)、[../architecture/apis/open_api.md](../architecture/apis/open_api.md)
-- 模块细节：[../architecture/apis/pdf_template.md](../architecture/apis/pdf_template.md)、[../architecture/apis/email_template.md](../architecture/apis/email_template.md)、[../architecture/designs/pdf_template_engine.md](../architecture/designs/pdf_template_engine.md)
-- 生态定位：[../architecture/07-api-contracts-and-frontend-integration.md](../architecture/07-api-contracts-and-frontend-integration.md) §5、[../architecture/08-deployment-observability-and-evolution.md](../architecture/08-deployment-observability-and-evolution.md)
-- 客户端配置：[docs/clients.md](./docs/clients.md)
-- 使用说明：[README.md](./README.md)
+- Server configuration covers `PDFPOST_API_BASE_URL`, upstream timeout, CORS, and body limits (see README §6). **API keys arrive in every client request and are not environment variables.** There are no artifact directory, TTL, public URL, or signing secret settings.
+- Multiple replicas: the service is fully stateless, stores no artifacts, and needs no shared volume; requests can route to any replica.
+- Reverse proxy: forward `Host`/`X-Forwarded-*` normally; set the body limit to at least 36 MiB (batch payloads up to 32 MiB); `maxDuration = 600` matches the upstream timeout ceiling, though serverless platforms may enforce a lower limit.
+- Browser access: denied by default. If needed, set `PDFPOST_MCP_CORS_ORIGINS` and have the client send `Authorization`. Never enable cookie credentials.
+- Docker: `./docker-build.sh`; the image runs as a non-root user and needs no writable artifact directory.
+- Public domain: use `https://mcp.pdfpost.app` with TLS, rate limiting/WAF, log redaction, and privacy/security terms explaining that API keys are forwarded in memory only and never persisted.
+- The package is `private: true` and is a server deployment repository; do not publish it as an `npx` local CLI.
+
+---
+
+## 7. Related documents
+
+- Client configuration: [docs/clients.md](./docs/clients.md)
+- Usage overview: [README.md](./README.md)
+- Public API documentation: https://pdfpost.app/docs
+- License: [LICENSE](./LICENSE)
