@@ -11,3 +11,4 @@ coverage/
 npm-debug.log*
 
 key.pem
+key.hex
