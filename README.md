@@ -6,7 +6,9 @@
 >
 > **Product scope.** We operate a hosted Streamable HTTP service. Authentication is PDFPost API key only (`Authorization: Bearer ppk_...`). There is **no OAuth, no stdio server, and no local npm client package**.
 >
-> **Upstream API reference:** https://pdfpost.app/docs
+> **Website:** https://pdfpost.app · **Docs:** https://pdfpost.app/docs · **Hosted MCP endpoint:** https://mcp.pdfpost.app/api/mcp
+>
+> **Pair with the Agent Skill.** For the best results, use this MCP server together with the [PDFPost Skill](https://github.com/pdfpost/pdfpost-skill) — the skill teaches the agent the Scene JSON v2 layout, controlled Liquid bindings, computed formulas, and error-recovery workflows, while MCP gives it the tools.
 
 ---
 
@@ -83,6 +85,8 @@ See **[docs/clients.md](./docs/clients.md)** for per-client setup. Minimal DeepS
 Tools typically appear as `mcp__pdfpost__<tool>`. **Never commit a real API key to a repository or paste it into a chat.**
 
 > For production, use `https://mcp.pdfpost.app` or your own domain. No artifact directory or public URL needs to be configured on the server.
+
+**Recommended setup: MCP + Agent Skill.** Tools alone tell the agent what it can call, but not how to design a template. Install the [PDFPost Skill](https://github.com/pdfpost/pdfpost-skill) alongside this MCP server so the agent knows the Scene JSON v2 layout, controlled Liquid bindings, computed formulas, and error-recovery patterns. MCP handles the API calls; the skill handles the design judgment. See https://pdfpost.app/docs/ecosystem for the hosted setup guide.
 
 ---
 
@@ -370,8 +374,10 @@ docker run --rm -p 3001:3001 \
 
 ## 12. References
 
-- PDFPost documentation: https://pdfpost.app/docs
-- Hosted MCP endpoint: https://mcp.pdfpost.app/api/mcp
+- **Site:** https://pdfpost.app
+- **Documentation:** https://pdfpost.app/docs
+- **Hosted MCP endpoint:** https://mcp.pdfpost.app/api/mcp
+- **Agent Skill (use with MCP):** https://github.com/pdfpost/pdfpost-skill
 - MCP client setup: [docs/clients.md](./docs/clients.md)
 - Development guide: [agents.md](./agents.md)
 
