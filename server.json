@@ -7,7 +7,8 @@
     "url": "https://github.com/pdfpost/pdfpost-mcp",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "websiteUrl": "https://pdfpost.app/docs",
   "remotes": [
     {
       "type": "streamable-http",
