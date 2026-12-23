@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "app.pdfpost/pdfpost-mcp",
+  "title": "PDFPost MCP",
+  "description": "Hosted PDFPost MCP server: manage PDF/email templates and render or deliver PDFs.",
+  "repository": {
+    "url": "https://github.com/pdfpost/pdfpost-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.pdfpost.app/api/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "PDFPost API key, sent as 'Bearer ppk_...'",
+          "isRequired": true,
+          "isSecret": true,
+          "value": "Bearer {pdfpost_api_key}",
+          "variables": {
+            "pdfpost_api_key": {
+              "description": "Your PDFPost API key (ppk_...)",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
