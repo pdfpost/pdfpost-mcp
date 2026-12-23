@@ -78,10 +78,16 @@ export const jsonObjectSchema = z
   .record(z.string(), z.unknown())
   .describe('A JSON object with arbitrary keys.');
 
-export const variablesSchema = z
+export const pdfVariablesSchema = z
   .record(z.string(), z.unknown())
   .describe(
-    'Closed static variable schema map keyed by dotted variable path, e.g. {"invoiceNo":{"type":"string","required":true,"maxLength":40}}. PDF templates allow only string, number, boolean, image, color, and array (no dynamic object); maxLength/itemMaxLength are 1..=1024 (1,024 UTF-8 byte cap), image refs up to 512 KiB. Email templates allow string, number, boolean, date, and enum. Use the template detail inputSchema as a guide.',
+    'Closed static PDF variable schema map keyed by dotted variable path, e.g. {"invoiceNo":{"type":"string","required":true,"maxLength":40}}. PDF templates allow only string, number, boolean, image, color, and array (no dynamic object); maxLength/itemMaxLength are 1..=1024 (1,024 UTF-8 byte cap), image refs up to 512 KiB, and inline data: URLs are forbidden (use asset:<sha256> or builtin:<slug>/<rel>). Use get_pdf_template inputSchema as a guide.',
+  );
+
+export const emailVariablesSchema = z
+  .record(z.string(), z.unknown())
+  .describe(
+    'Closed static email-owned variable schema map keyed by dotted variable path (1..=4 segments), e.g. {"customer":{"type":"string","required":true,"maxLength":120}}. Email templates allow only string, number, boolean, date, and enum (no image, array, or object). Use get_email_template inputSchema as a guide.',
   );
 
 export const computedSchema = z

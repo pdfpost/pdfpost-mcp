@@ -47,7 +47,7 @@ async function startMock() {
   const routes = {
     'GET /api/v1/workspace': () => [200, { workspace: { id: WS, name: 'E2E Workspace', plan: 'pro' }, apiKey: { id: 'key_e2e', scopes: ['workspace:read', 'templates:read', 'render'] } }],
     'GET /api/v1/overview': (r) => [200, { workspaceId: WS, range: r.query.range ?? '7d', kpis: { renders: 0 } }],
-    'GET /api/v1/templates': () => [200, { items: [{ id: TPL, name: 'E2E Invoice', status: 'enabled', activeVersionId: VER }], nextCursor: null }],
+    'GET /api/v1/templates': () => [200, { items: [{ templateId: TPL, name: 'E2E Invoice', status: 'enabled', activeVersionId: VER }], nextCursor: null }],
     'POST /api/v1/validate': (r) => [200, { valid: true, errors: [], warnings: [], templateId: r.body?.templateId ?? null, templateVersionId: VER }],
     'POST /api/v1/templates/assets/upload-token': (r) => [200, {
       uploadUrl: `https://mock-r2.test/tmp/assets/${WS}/abc123.webp?sig=mock`,
@@ -100,6 +100,11 @@ async function startMock() {
     }
     const route = routes[`${r.method} ${r.path}`];
     if (route) { const [status, payload] = route(r); return json(status, payload); }
+    const etpl = /^\/api\/v1\/email-templates\/([^/]+)$/.exec(r.path);
+    if (r.method === 'GET' && etpl) {
+      const id = decodeURIComponent(etpl[1]);
+      return json(200, { emailTemplateId: id, name: 'E2E Email Template', status: 'enabled', activeVersionId: 'EV1' });
+    }
     const tpl = /^\/api\/v1\/templates\/([^/]+)$/.exec(r.path);
     if (r.method === 'GET' && tpl) {
       const id = decodeURIComponent(tpl[1]);
@@ -227,7 +232,7 @@ async function main() {
   const ov = (await call('get_overview', { range: '7d' })).structuredContent;
   assert.equal(ov.workspaceId, WS, 'overview workspaceId');
   const lt = (await call('list_pdf_templates', { status: 'enabled', limit: 10 })).structuredContent;
-  assert.equal(lt.items[0].id, TPL, 'listed template id');
+  assert.equal(lt.items[0].templateId, TPL, 'listed templateId');
   assert.deepEqual(calls.find((c) => c.method === 'GET' && c.path === '/api/v1/templates').query, { status: 'enabled', limit: '10' }, 'template query forwarding');
   pass('MCP HTTP: get_overview + list_pdf_templates (query forwarded)');
   const validateArgs = { templateId: TPL, data, strict: true };
@@ -316,10 +321,14 @@ async function main() {
   assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/upload-token').body, { contentType: 'image/webp', contentLength: 44 }, 'upload-token upstream body');
   assert.deepEqual(calls.find((c) => c.path === '/api/v1/templates/assets/confirm').body, { uploadToken: 'tok_e2e_asset_1' }, 'confirm upstream body');
   pass('MCP HTTP: create_pdf_template_asset_upload_token + confirm_pdf_template_asset_upload -> assetRef');
+  const emailDetail = (await call('get_email_template', { emailTemplateId: 'etpl_email_1' })).structuredContent;
+  assert.equal(emailDetail.emailTemplateId, 'etpl_email_1', 'email template emailTemplateId');
+  assert.equal(emailDetail.id, undefined, 'email template must not return id');
+  assert.equal(emailDetail.templateId, undefined, 'email template must not return templateId');
   const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@pdfpost.app', data })).structuredContent;
   assert.equal(delivered.jobId, 'job_deliver_e2e', 'deliver jobId');
   assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');
-  pass('MCP HTTP: render_pdf_batch + deliver_email -> 202 job responses');
+  pass('MCP HTTP: get_email_template + render_pdf_batch + deliver_email -> emailTemplateId + 202 job responses');
   const localState = await listTree(tmp);
   assert.ok(!localState.some((p) => /\.pdf$/i.test(p)), `no local PDF may be written (found: ${localState.join(', ')})`);
   assert.ok(!localState.some((p) => p.includes('pdfpost-mcp-artifacts')), 'no local artifact directory may be created');

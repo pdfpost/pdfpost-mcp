@@ -7,6 +7,7 @@ Start here
 - Call get_workspace first to confirm the plan, quota, entitlements, and which scopes the key has.
 - Typical PDF flow: list_pdf_templates (status=enabled for renderable templates; status=all to see drafts) -> get_pdf_template for the full inputSchema -> validate_render -> render_pdf or render_pdf_batch -> get_job for batch results.
 - Typical email flow: list_email_templates -> get_email_template -> deliver_email or deliver_email_batch -> get_job (poll with backoff).
+- ID naming convention: all PDF template and render tools take and return templateId; all email template and delivery tools take and return emailTemplateId; PDF attachment slots inside email templates and deliveries use pdfTemplateId.
 - For templates without an active version, use get_pdf_template_version / get_email_template_version and preview_pdf_template_version while authoring drafts.
 - Persistent template images: call create_pdf_template_asset_upload_token (static image/webp or image/svg+xml, <= 5 MiB) -> PUT raw image bytes to uploadUrl with exact requiredHeaders (120s TTL) -> call confirm_pdf_template_asset_upload -> reference returned assetRef (asset:<sha256>) inside PDF template drafts. Inline data: URLs are completely forbidden in PDF template layout, variables.*.default, and sampleData (422 template_schema_invalid / inline_data_url_forbidden); always use asset:<sha256> or builtin:<slug>/<rel>.
 

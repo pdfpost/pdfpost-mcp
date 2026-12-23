@@ -123,7 +123,17 @@ describe('McpServer registration', () => {
       expect(instructions).toContain('controlled Shopify Liquid');
       expect(instructions).toContain('1,024');
       expect(instructions).toContain('512 KiB');
+      expect(instructions).toContain('ID naming convention: all PDF template and render tools take and return templateId; all email template and delivery tools take and return emailTemplateId; PDF attachment slots inside email templates and deliveries use pdfTemplateId.');
       expect(instructions.length).toBeLessThan(32_768);
+      const emailVerProps = byName.create_email_template_version?.inputSchema.properties as Record<string, { description?: string }> | undefined;
+      expect(emailVerProps?.variables?.description).toContain('enum');
+      expect(emailVerProps?.variables?.description).toContain('date');
+      expect(emailVerProps?.variables?.description).not.toContain('PDF templates');
+      const pdfCreateProps = byName.create_pdf_template?.inputSchema.properties as Record<string, { description?: string }> | undefined;
+      expect(pdfCreateProps?.variables?.description).toContain('image');
+      expect(pdfCreateProps?.variables?.description).toContain('color');
+      expect(pdfCreateProps?.variables?.description).toContain('array');
+      expect(pdfCreateProps?.variables?.description).not.toContain('Email templates');
       const batchProps = byName.render_pdf_batch?.inputSchema.properties as Record<string, { description?: string }> | undefined;
       expect(batchProps?.filenameRule?.description).toContain('Liquid');
     } finally {
@@ -321,7 +331,7 @@ describe('tool → Open API routing', () => {
       },
       {
         name: 'get_email_template',
-        args: { templateId: 'E6fG1hI4jK9', versionId: 'EV9mN2pQ4rS' },
+        args: { emailTemplateId: 'E6fG1hI4jK9', versionId: 'EV9mN2pQ4rS' },
         method: 'GET',
         pathname: '/api/v1/email-templates/E6fG1hI4jK9',
         query: { versionId: 'EV9mN2pQ4rS' },
@@ -359,20 +369,20 @@ describe('tool → Open API routing', () => {
       },
       {
         name: 'list_email_template_versions',
-        args: { templateId: 'E6fG1hI4jK9' },
+        args: { emailTemplateId: 'E6fG1hI4jK9' },
         method: 'GET',
         pathname: '/api/v1/email-templates/E6fG1hI4jK9/versions',
       },
       {
         name: 'get_email_template_version',
-        args: { templateId: 'E6fG1hI4jK9', versionId: 'EV9mN2pQ4rS' },
+        args: { emailTemplateId: 'E6fG1hI4jK9', versionId: 'EV9mN2pQ4rS' },
         method: 'GET',
         pathname: '/api/v1/email-templates/E6fG1hI4jK9/versions/EV9mN2pQ4rS',
       },
       {
         name: 'create_email_template_version',
         args: {
-          templateId: 'E6fG1hI4jK9',
+          emailTemplateId: 'E6fG1hI4jK9',
           subject: 'Updated invoice',
           bodyFormat: 'text',
           bodyContent: 'Hello {{customer}}',
@@ -392,7 +402,7 @@ describe('tool → Open API routing', () => {
       {
         name: 'update_email_template_draft',
         args: {
-          templateId: 'E6fG1hI4jK9',
+          emailTemplateId: 'E6fG1hI4jK9',
           versionId: 'EV2dRaFt9xK1',
           subject: 'Updated Invoice for {{customer}}',
           bodyFormat: 'html',
@@ -410,7 +420,7 @@ describe('tool → Open API routing', () => {
       },
       {
         name: 'get_email_template_logs',
-        args: { templateId: 'E6fG1hI4jK9', status: 'succeeded', source: 'agent', limit: 10 },
+        args: { emailTemplateId: 'E6fG1hI4jK9', status: 'succeeded', source: 'agent', limit: 10 },
         method: 'GET',
         pathname: '/api/v1/email-templates/E6fG1hI4jK9/logs',
         query: { status: 'succeeded', source: 'agent', limit: '10' },
@@ -571,6 +581,48 @@ describe('tool → Open API routing', () => {
       const missing = await callTool(client, { name: 'get_pdf_template', arguments: {} });
       expect(missing.isError).toBe(true);
       expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('rejects templateId on all 6 email template management tools in favor of emailTemplateId', async () => {
+    const { fetchImpl, calls } = mockFetch(jsonResponse({ ok: true }));
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const emailManagementCases: Array<{ name: string; extra?: Record<string, unknown> }> = [
+        { name: 'get_email_template' },
+        { name: 'list_email_template_versions' },
+        { name: 'get_email_template_version', extra: { versionId: 'EV1' } },
+        { name: 'create_email_template_version' },
+        {
+          name: 'update_email_template_draft',
+          extra: {
+            versionId: 'EV1',
+            subject: 'Subj',
+            bodyFormat: 'html',
+            bodyContent: '<p>Hi</p>',
+            variables: {},
+          },
+        },
+        { name: 'get_email_template_logs' },
+      ];
+      for (const item of emailManagementCases) {
+        const bad = await callTool(client, {
+          name: item.name,
+          arguments: { templateId: 'E6fG1hI4jK9', ...item.extra },
+        });
+        expect(bad.isError, `${item.name} must reject templateId`).toBe(true);
+      }
+      expect(calls).toHaveLength(0);
+      for (const item of emailManagementCases) {
+        const good = await callTool(client, {
+          name: item.name,
+          arguments: { emailTemplateId: 'E6fG1hI4jK9', ...item.extra },
+        });
+        expect(good.isError, `${item.name} must accept emailTemplateId`).not.toBe(true);
+      }
+      expect(calls).toHaveLength(emailManagementCases.length);
     } finally {
       await close();
     }

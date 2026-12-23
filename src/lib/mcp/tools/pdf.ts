@@ -9,11 +9,11 @@ import {
   logSourceSchema,
   logStatusSchema,
   pdfCategorySchema,
+  pdfVariablesSchema,
   pdfVersionIdSchema,
   readAnnotations,
   templateIdSchema,
   templateStatusSchema,
-  variablesSchema,
   writeAnnotations,
 } from './shared';
 
@@ -107,7 +107,7 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .describe(
               'Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings ({{ var | upcase }}, {% if ... %}...{% endif %}, {% for %}, {% assign %}; max 1 KiB non-image / 512 KiB image bound strings). Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>. Omit for a blank A4 draft or when cloning.',
             ),
-          variables: variablesSchema.optional(),
+          variables: pdfVariablesSchema.optional(),
           computed: computedSchema.optional(),
           sampleData: jsonObjectSchema
             .optional()
@@ -200,7 +200,7 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
             .describe(
               'Direct-authoring Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>. When present, direct mode is used; a supplied sourceVersionId is still validated and recorded as lineage.',
             ),
-          variables: variablesSchema.optional().describe('Variable schema map used with layout; defaults to {}.'),
+          variables: pdfVariablesSchema.optional().describe('Variable schema map used with layout; defaults to {}.'),
           computed: computedSchema.optional(),
           sampleData: jsonObjectSchema
             .optional()
@@ -247,7 +247,7 @@ export function registerPdfTemplateTools(server: McpServer, ctx: ToolContext): v
           layout: jsonObjectSchema.describe(
             'Complete replacement Scene JSON v2 layout object {unit, page, fonts, pages} using controlled Shopify Liquid bindings. Inline data: URLs are forbidden; use asset:<sha256> or builtin:<slug>/<rel>.',
           ),
-          variables: variablesSchema.describe('Complete replacement variable schema map; pass {} to clear.'),
+          variables: pdfVariablesSchema.describe('Complete replacement variable schema map; pass {} to clear.'),
           computed: computedSchema
             .optional()
             .describe('Replacement computed formulas. Omitting it or passing null clears computed formulas; re-send the existing value to preserve them.'),

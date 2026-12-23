@@ -5,6 +5,7 @@ import { jsonResult, runTool } from '../result';
 import {
   attachmentSlotSchema,
   emailTemplateIdSchema,
+  emailVariablesSchema,
   emailVersionIdSchema,
   jsonObjectSchema,
   limitSchema,
@@ -12,7 +13,6 @@ import {
   logStatusSchema,
   readAnnotations,
   templateStatusSchema,
-  variablesSchema,
   writeAnnotations,
 } from './shared';
 
@@ -54,7 +54,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
         'Get an email template’s metadata, masked routing summary, merged inputSchema, attachments, and 30-day delivery metrics (`templates:read`, Pro+). Optional versionId selects a version; otherwise the active version is used, then the draft. Free workspaces are rejected with plan_email_not_supported.',
       inputSchema: z
         .object({
-          templateId: emailTemplateIdSchema,
+          emailTemplateId: emailTemplateIdSchema,
           versionId: emailVersionIdSchema
             .optional()
             .describe('Optional version id to inspect (must belong to this template); defaults to active, then draft.'),
@@ -64,7 +64,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     },
     async (args, extra) =>
       runTool('get_email_template', async () => {
-        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.templateId)}`, {
+        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.emailTemplateId)}`, {
           query: { versionId: args.versionId },
           signal: extra.signal,
         });
@@ -101,7 +101,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
           subject: z.string().max(500).optional().describe('Subject line, up to 500 chars; must not contain CR/LF/NUL.'),
           bodyFormat: bodyFormatSchema.optional(),
           bodyContent: z.string().max(524288).optional().describe('Body content, up to 512 KiB.'),
-          variables: variablesSchema.optional().describe('Email-owned variable schema map; defaults to {}.'),
+          variables: emailVariablesSchema.optional().describe('Email-owned variable schema map (types: string, number, boolean, date, enum; dotted keys 1..=4 segments); defaults to {}.'),
           attachments: z
             .array(attachmentSlotSchema)
             .max(10)
@@ -142,12 +142,12 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
       title: 'List email template versions',
       description:
         'List up to the latest 25 versions of an email template (`templates:read`, Pro+). Drafts sort first, then version number and creation time descending. There is no pagination cursor.',
-      inputSchema: z.object({ templateId: emailTemplateIdSchema }).strict(),
+      inputSchema: z.object({ emailTemplateId: emailTemplateIdSchema }).strict(),
       annotations: readAnnotations,
     },
     async (args, extra) =>
       runTool('list_email_template_versions', async () => {
-        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.templateId)}/versions`, {
+        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.emailTemplateId)}/versions`, {
           signal: extra.signal,
         });
         return jsonResult(res.data, res.meta);
@@ -162,7 +162,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
         'Get one email template version’s full content (`templates:read`, Pro+): subject, bodyFormat, bodyContent, variables, attachments, inheritedVariables, sampleData, schemaHash, and changelog. Read this before replacing a draft.',
       inputSchema: z
         .object({
-          templateId: emailTemplateIdSchema,
+          emailTemplateId: emailTemplateIdSchema,
           versionId: emailVersionIdSchema,
         })
         .strict(),
@@ -172,7 +172,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
       runTool('get_email_template_version', async () => {
         const res = await ctx.api.requestJson(
           'GET',
-          `/email-templates/${enc(args.templateId)}/versions/${enc(args.versionId)}`,
+          `/email-templates/${enc(args.emailTemplateId)}/versions/${enc(args.versionId)}`,
           { signal: extra.signal },
         );
         return jsonResult(res.data, res.meta);
@@ -187,14 +187,14 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
         'Create a new draft version for an existing email template (`templates:write`, Pro+). Provide any direct content field (subject, bodyFormat, bodyContent, variables, attachments) to author directly; otherwise pass sourceVersionId (defaults to active) to clone. Only one draft may exist; an existing draft returns 409 draft_already_exists. Cloning from a draft is rejected.',
       inputSchema: z
         .object({
-          templateId: emailTemplateIdSchema,
+          emailTemplateId: emailTemplateIdSchema,
           sourceVersionId: emailVersionIdSchema
             .optional()
             .describe('Version to clone (must not be a draft); defaults to the active version when no direct content is given.'),
           subject: z.string().max(500).optional(),
           bodyFormat: bodyFormatSchema.optional(),
           bodyContent: z.string().max(524288).optional(),
-          variables: variablesSchema.optional(),
+          variables: emailVariablesSchema.optional(),
           attachments: z.array(attachmentSlotSchema).max(10).optional(),
           sampleData: jsonObjectSchema.optional(),
           changelog: z.string().max(500).optional(),
@@ -204,7 +204,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     },
     async (args, extra) =>
       runTool('create_email_template_version', async () => {
-        const res = await ctx.api.requestJson('POST', `/email-templates/${enc(args.templateId)}/versions`, {
+        const res = await ctx.api.requestJson('POST', `/email-templates/${enc(args.emailTemplateId)}/versions`, {
           body: {
             sourceVersionId: args.sourceVersionId,
             subject: args.subject,
@@ -229,12 +229,12 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
         'Save full replacement content to an existing email draft version (`templates:write`, Pro+). Only draft versions are writable; published versions return 409 template_version_not_draft. subject, bodyFormat, bodyContent, and variables are required. attachments defaults to [], sampleData to {}, and changelog to an empty string when omitted, so fetch the version first and pass existing values to preserve them.',
       inputSchema: z
         .object({
-          templateId: emailTemplateIdSchema,
+          emailTemplateId: emailTemplateIdSchema,
           versionId: emailVersionIdSchema,
           subject: z.string().max(500).describe('Complete subject line.'),
           bodyFormat: bodyFormatSchema,
           bodyContent: z.string().max(524288).describe('Complete body content.'),
-          variables: variablesSchema.describe('Complete email-owned variable schema map; pass {} to clear.'),
+          variables: emailVariablesSchema.describe('Complete email-owned variable schema map (types: string, number, boolean, date, enum; dotted keys 1..=4 segments); pass {} to clear.'),
           attachments: z
             .array(attachmentSlotSchema)
             .max(10)
@@ -256,7 +256,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
       runTool('update_email_template_draft', async () => {
         const res = await ctx.api.requestJson(
           'PUT',
-          `/email-templates/${enc(args.templateId)}/versions/${enc(args.versionId)}`,
+          `/email-templates/${enc(args.emailTemplateId)}/versions/${enc(args.versionId)}`,
           {
             body: {
               subject: args.subject,
@@ -282,7 +282,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
         'Read recent audit logs for an email template (`logs:read`, Pro+), up to 100 entries and clipped to the plan retention window. Recipient emails are masked; filter by status and source. Delivery timings, provider message id, and billing fields are included.',
       inputSchema: z
         .object({
-          templateId: emailTemplateIdSchema,
+          emailTemplateId: emailTemplateIdSchema,
           status: logStatusSchema.optional(),
           source: logSourceSchema.optional(),
           limit: limitSchema.optional(),
@@ -292,7 +292,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     },
     async (args, extra) =>
       runTool('get_email_template_logs', async () => {
-        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.templateId)}/logs`, {
+        const res = await ctx.api.requestJson('GET', `/email-templates/${enc(args.emailTemplateId)}/logs`, {
           query: { status: args.status, source: args.source, limit: args.limit },
           signal: extra.signal,
         });
