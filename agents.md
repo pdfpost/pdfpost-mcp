@@ -23,7 +23,7 @@
 | Path | Responsibility |
 | :--- | :--- |
 | `src/app/api/mcp/route.ts` | Streamable HTTP entry: auth, CORS, stateless transport, `POST`/`GET`/`DELETE`/`OPTIONS` |
-| `src/app/api/healthz/route.ts`, `src/app/route.ts` | Health check and service description JSON |
+| `src/app/healthz/route.ts`, `src/app/route.ts` | Health check and service description JSON |
 | `src/lib/api-key.ts` | `ppk_<43 base64url>` (47 characters) format validation and header extraction |
 | `src/lib/config.ts` | Environment parsing, URL normalization, process-level cache |
 | `src/lib/mcp/api-client.ts` | Upstream `fetch`: Authorization/source headers, timeouts/abort (including body reads), JSON/PDF handling, error and rate-limit header parsing; **no retries** |
@@ -79,7 +79,7 @@ PDFPOST_API_BASE_URL=http://127.0.0.1:8080/api/v1 npm run dev
 Connectivity check:
 
 ```bash
-curl -s http://127.0.0.1:3001/api/healthz
+curl -s http://127.0.0.1:3001/healthz
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3001/api/mcp \
   -H 'Authorization: Bearer <ppk_...>' \
   -H 'Content-Type: application/json' \

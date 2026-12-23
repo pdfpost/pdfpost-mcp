@@ -22,3 +22,13 @@ export async function GET(): Promise<Response> {
     },
   );
 }
+
+export async function HEAD(): Promise<Response> {
+  return new Response(null, {
+    status: 200,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}

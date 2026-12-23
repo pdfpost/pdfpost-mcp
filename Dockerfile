@@ -30,7 +30,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PDFPOST_API_BASE_URL=https://api.pdfpost.app/api/v1
 
-RUN groupadd --system --gid 1001 nodejs \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 1001 nodejs \
     && useradd --system --uid 1001 --gid nodejs nextjs
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
@@ -40,7 +43,7 @@ USER nextjs
 
 EXPOSE 3001
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:3001/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --start-interval=2s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:3001/healthz || exit 1
 
 CMD ["node", "server.js"]

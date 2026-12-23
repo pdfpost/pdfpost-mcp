@@ -16,7 +16,7 @@ export async function GET(): Promise<Response> {
         transport: 'streamable-http',
         auth: 'Authorization: Bearer ppk_... (or X-PDFPost-API-Key)',
       },
-      health: '/api/healthz',
+      health: '/healthz',
       website: 'https://pdfpost.app',
     }),
     {

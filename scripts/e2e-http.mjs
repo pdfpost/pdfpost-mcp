@@ -200,8 +200,8 @@ async function main() {
   });
   nextChild.stdout.on('data', (d) => { nextLogs += d; });
   nextChild.stderr.on('data', (d) => { nextLogs += d; });
-  await waitForHealth(`${baseUrl}/api/healthz`, 60000);
-  pass(`Next standalone server ready on ${baseUrl} (/api/healthz 200)`);
+  await waitForHealth(`${baseUrl}/healthz`, 60000);
+  pass(`Next standalone server ready on ${baseUrl} (/healthz 200)`);
   const raw = async (method, pathname, headers = {}) => { const res = await fetch(`${baseUrl}${pathname}`, { method, headers: { ...RAW_HEADERS, ...headers }, ...(method === 'POST' ? { body: INIT } : {}) }); return { status: res.status, headers: res.headers, text: await res.text() }; };
   const rawCases = [
     ['POST', '/api/mcp', {}, 401], ['POST', '/api/mcp', { authorization: 'Bearer not-a-ppk-key' }, 401], ['POST', '/api/mcp', { origin: 'https://evil.example', authorization: `Bearer ${KEY}` }, 403],
@@ -309,7 +309,7 @@ async function main() {
   await slowCall;
   for (let i = 0; i < 40 && !slowAborted; i += 1) await sleep(50);
   assert.equal(slowAborted, true, 'MCP HTTP client abort must cancel the upstream render request');
-  const healthAfterAbort = await fetch(`${baseUrl}/api/healthz`);
+  const healthAfterAbort = await fetch(`${baseUrl}/healthz`);
   assert.equal(healthAfterAbort.status, 200, 'server must stay healthy after client abort');
   pass('MCP HTTP: client abort cancels the upstream render request; server stays healthy');
   const batch = (await call('render_pdf_batch', { templateId: TPL, data: [{ invoiceNo: 'INV-001' }, { invoiceNo: 'INV-002' }], filenameRule: 'INV-{{invoiceNo}}.pdf' })).structuredContent;
