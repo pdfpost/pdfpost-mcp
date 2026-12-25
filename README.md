@@ -10,6 +10,8 @@
 >
 > **Website:** https://pdfpost.app · **Docs:** https://pdfpost.app/docs · **Hosted MCP endpoint:** https://mcp.pdfpost.app/api/mcp
 >
+> **Privacy Policy:** https://pdfpost.app/en-US/privacy · **Terms of Service:** https://pdfpost.app/en-US/terms
+>
 > **Pair with the Agent Skill.** For the best results, use this MCP server together with the [PDFPost Skill](https://github.com/pdfpost/pdfpost-skill) — the skill teaches the agent the Scene JSON v2 layout, controlled Liquid bindings, computed formulas, and error-recovery workflows, while MCP gives it the tools.
 
 ---
@@ -379,6 +381,8 @@ docker run --rm -p 3001:3001 \
 - **Site:** https://pdfpost.app
 - **Documentation:** https://pdfpost.app/docs
 - **Hosted MCP endpoint:** https://mcp.pdfpost.app/api/mcp
+- **Privacy Policy:** https://pdfpost.app/en-US/privacy
+- **Terms of Service:** https://pdfpost.app/en-US/terms
 - **Agent Skill (use with MCP):** https://github.com/pdfpost/pdfpost-skill
 - MCP client setup: [docs/clients.md](./docs/clients.md)
 - Development guide: [agents.md](./agents.md)
