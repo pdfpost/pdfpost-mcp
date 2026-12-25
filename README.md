@@ -1,5 +1,7 @@
 # PDFPost MCP Server (`@pdfpost/mcp`)
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/pdfpost/pdfpost-mcp)](https://m8ven.ai/mcp/pdfpost/pdfpost-mcp?s=readme)
+
 > **Hosted remote MCP service.** This server wraps the PDFPost Open API (`/api/v1/*`) as a standard **Model Context Protocol** server for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
 >
 > Current version: `0.1.0`. Stack: **Next.js 16.4.6 (App Router, Node runtime) + official `@modelcontextprotocol/sdk` 1.32.3**.
