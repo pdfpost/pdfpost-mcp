@@ -118,7 +118,7 @@ export const attachmentSlotSchema = z
       .string()
       .min(1)
       .max(128)
-      .describe('Enabled PDF template to render as an email attachment (must have a published active version).'),
+      .describe('Enabled PDF template to render as an email attachment (must have a published active version). Duplicate pdfTemplateId entries are allowed and disambiguated by slot order.'),
     pdfVersionId: z
       .string()
       .min(1)
@@ -130,14 +130,23 @@ export const attachmentSlotSchema = z
       .min(1)
       .max(240)
       .describe(
-        'Attachment filename rule using simple {{var}}/{{nested.path}} placeholder interpolation, 1..240 characters, for example "CI-{{invoiceNo}}.pdf" (no Liquid tags or filters in email attachment slots).',
+        'Attachment filename rule using simple {{var}}/{{nested.path}} placeholder interpolation from email template `data`, 1..240 characters, for example "CI-{{invoiceNo}}.pdf" (no Liquid tags or filters in email attachment slots).',
       ),
-    dataPath: z
+  })
+  .strict();
+
+export const deliverAttachmentDataSchema = z
+  .object({
+    pdfTemplateId: z
       .string()
       .min(1)
-      .max(255)
+      .max(128)
+      .describe('PDF template id matching this attachment slot on the email template in exact slot order.'),
+    data: jsonObjectSchema
       .optional()
-      .describe('Optional dotted data path selecting the object used for this attachment (for multi-attachment data).'),
+      .describe(
+        'PDF render data object for this slot; defaults to {}. Pass {} to skip validating, rendering, attaching, and billing this slot.',
+      ),
   })
   .strict();
 
@@ -150,6 +159,13 @@ export const recipientSchema = z
       .optional()
       .describe('Optional CC addresses, at most 10.'),
     replyTo: z.string().email().optional().describe('Optional Reply-To address.'),
-    data: jsonObjectSchema.optional().describe('Render data for this recipient.'),
+    data: jsonObjectSchema
+      .optional()
+      .describe('Email-only render data for this recipient (subject, body, and attachment filenameRule); defaults to {}.'),
+    attachments: z
+      .array(deliverAttachmentDataSchema)
+      .max(10)
+      .optional()
+      .describe('Per-slot PDF attachment data in exact template slot order [{pdfTemplateId, data?}]. Omit or pass [] only when the template defines 0 attachment slots. Pass data: {} on a slot to skip rendering and billing that attachment.'),
   })
   .strict();

@@ -469,7 +469,7 @@ describe('tool → Open API routing', () => {
           attachments: [
             {
               pdfTemplateId: 'K7mN2pQ9xR4',
-              filenameRule: 'CI-{{invoiceNo}}.pdf',
+              data: { invoiceNo: 'CI-2026-0812' },
             },
           ],
           channelId: 'MC1a2B3c4D5',
@@ -486,7 +486,7 @@ describe('tool → Open API routing', () => {
           attachments: [
             {
               pdfTemplateId: 'K7mN2pQ9xR4',
-              filenameRule: 'CI-{{invoiceNo}}.pdf',
+              data: { invoiceNo: 'CI-2026-0812' },
             },
           ],
           channelId: 'MC1a2B3c4D5',
@@ -502,6 +502,12 @@ describe('tool → Open API routing', () => {
               to: 'customs-de@pdfpost.app',
               cc: ['ops@pdfpost.app'],
               data: { invoiceNo: 'CI-2026-0812' },
+              attachments: [
+                {
+                  pdfTemplateId: 'K7mN2pQ9xR4',
+                  data: {},
+                },
+              ],
             },
           ],
           routingRuleId: 'MR1a2B3c4D5',
@@ -516,6 +522,12 @@ describe('tool → Open API routing', () => {
               to: 'customs-de@pdfpost.app',
               cc: ['ops@pdfpost.app'],
               data: { invoiceNo: 'CI-2026-0812' },
+              attachments: [
+                {
+                  pdfTemplateId: 'K7mN2pQ9xR4',
+                  data: {},
+                },
+              ],
             },
           ],
           routingRuleId: 'MR1a2B3c4D5',
@@ -623,6 +635,73 @@ describe('tool → Open API routing', () => {
         expect(good.isError, `${item.name} must accept emailTemplateId`).not.toBe(true);
       }
       expect(calls).toHaveLength(emailManagementCases.length);
+    } finally {
+      await close();
+    }
+  });
+
+  it('rejects removed attachment fields and top-level batch attachments via strict schemas', async () => {
+    const { fetchImpl, calls } = mockFetch(jsonResponse({ ok: true }));
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const rejectedCases: Array<{ name: string; arguments: Record<string, unknown> }> = [
+        {
+          name: 'create_email_template',
+          arguments: {
+            name: 'Invoice',
+            attachments: [{ pdfTemplateId: 'K1', filenameRule: 'CI.pdf', dataPath: 'invoice' }],
+          },
+        },
+        {
+          name: 'update_email_template_draft',
+          arguments: {
+            emailTemplateId: 'E1',
+            versionId: 'EV1',
+            subject: 'Subj',
+            bodyFormat: 'html',
+            bodyContent: '<p>Hi</p>',
+            variables: {},
+            attachments: [{ pdfTemplateId: 'K1', filenameRule: 'CI.pdf', dataPath: 'invoice' }],
+          },
+        },
+        {
+          name: 'deliver_email',
+          arguments: {
+            emailTemplateId: 'E1',
+            to: 'ops@pdfpost.app',
+            attachments: [{ pdfTemplateId: 'K1', filenameRule: 'CI.pdf' }],
+          },
+        },
+        {
+          name: 'deliver_email',
+          arguments: {
+            emailTemplateId: 'E1',
+            to: 'ops@pdfpost.app',
+            attachments: [{ pdfTemplateId: 'K1', dataPath: 'invoice' }],
+          },
+        },
+        {
+          name: 'deliver_email',
+          arguments: {
+            emailTemplateId: 'E1',
+            to: 'ops@pdfpost.app',
+            attachments: [{ pdfTemplateId: 'K1', pdfVersionId: 'V1' }],
+          },
+        },
+        {
+          name: 'deliver_email_batch',
+          arguments: {
+            emailTemplateId: 'E1',
+            recipients: [{ to: 'ops@pdfpost.app' }],
+            attachments: [{ pdfTemplateId: 'K1', data: {} }],
+          },
+        },
+      ];
+      for (const testCase of rejectedCases) {
+        const res = await callTool(client, testCase);
+        expect(res.isError, `${testCase.name} ${JSON.stringify(testCase.arguments)}`).toBe(true);
+      }
+      expect(calls).toHaveLength(0);
     } finally {
       await close();
     }

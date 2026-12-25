@@ -25,7 +25,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     {
       title: 'List email templates',
       description:
-        'Discover email templates in this workspace with attachment summaries, mixed variable hints, and 30-day usage (`templates:read`, Pro+). Defaults to status=enabled; pass status=all to include drafts, disabled, and unlaunched templates. Free workspaces receive 403 plan_email_not_supported.',
+        'Discover email templates in this workspace with email variable hints, attachment summaries, and 30-day usage (`templates:read`, Pro+). Defaults to status=enabled; pass status=all to include drafts, disabled, and unlaunched templates. Free workspaces receive 403 plan_email_not_supported.',
       inputSchema: z
         .object({
           q: z.string().max(512).optional().describe('Keyword matched against name and description (case-insensitive).'),
@@ -51,7 +51,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     {
       title: 'Get email template schema',
       description:
-        'Get an email template’s metadata, masked routing summary, merged inputSchema, attachments, and 30-day delivery metrics (`templates:read`, Pro+). Optional versionId selects a version; otherwise the active version is used, then the draft. Free workspaces are rejected with plan_email_not_supported.',
+        'Get an email template’s metadata, masked routing summary, email inputSchema, per-slot PDF attachment schemas (attachments[].{inputSchema, variables, sampleData}), and 30-day delivery metrics (`templates:read`, Pro+). Optional versionId selects a version; otherwise the active version is used, then the draft. Free workspaces are rejected with plan_email_not_supported.',
       inputSchema: z
         .object({
           emailTemplateId: emailTemplateIdSchema,
@@ -106,7 +106,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
             .array(attachmentSlotSchema)
             .max(10)
             .optional()
-            .describe('PDF attachment slots (max 10); defaults to [].'),
+            .describe('PDF attachment slots (max 10; duplicate pdfTemplateId entries allowed and disambiguated by slot order); defaults to [].'),
           sampleData: jsonObjectSchema.optional().describe('Sample data object, up to 512 KiB.'),
           changelog: z.string().max(500).optional().describe('Initial draft changelog, up to 500 characters.'),
         })
@@ -159,7 +159,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
     {
       title: 'Get email template version',
       description:
-        'Get one email template version’s full content (`templates:read`, Pro+): subject, bodyFormat, bodyContent, variables, attachments, inheritedVariables, sampleData, schemaHash, and changelog. Read this before replacing a draft.',
+        'Get one email template version’s full content (`templates:read`, Pro+): subject, bodyFormat, bodyContent, email-only variables/inputSchema/variableTypes/sampleData, per-slot attachments (each with inputSchema, variableTypes, sampleData, variables, bindingMode), schemaHash, and changelog. Read this before replacing a draft.',
       inputSchema: z
         .object({
           emailTemplateId: emailTemplateIdSchema,
@@ -195,7 +195,11 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
           bodyFormat: bodyFormatSchema.optional(),
           bodyContent: z.string().max(524288).optional(),
           variables: emailVariablesSchema.optional(),
-          attachments: z.array(attachmentSlotSchema).max(10).optional(),
+          attachments: z
+            .array(attachmentSlotSchema)
+            .max(10)
+            .optional()
+            .describe('PDF attachment slots (max 10; duplicate pdfTemplateId entries allowed and disambiguated by slot order).'),
           sampleData: jsonObjectSchema.optional(),
           changelog: z.string().max(500).optional(),
         })
@@ -239,7 +243,7 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
             .array(attachmentSlotSchema)
             .max(10)
             .optional()
-            .describe('Complete attachment slot list. Omit to clear all attachments; pass existing slots to preserve them.'),
+            .describe('Complete attachment slot list (duplicate pdfTemplateId entries allowed and disambiguated by slot order). Omit to clear all attachments; pass existing slots to preserve them.'),
           sampleData: jsonObjectSchema
             .optional()
             .describe('Complete sample data object. Omit to reset to {}; pass existing sampleData to preserve it.'),

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ToolContext } from '../context';
 import { jsonResult, runTool } from '../result';
 import {
-  attachmentSlotSchema,
+  deliverAttachmentDataSchema,
   emailTemplateIdSchema,
   emailVersionIdSchema,
   idempotencyKeySchema,
@@ -18,7 +18,7 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
     {
       title: 'Deliver one email (asynchronous)',
       description:
-        'Queue one high-priority email delivery (`email` scope, Pro+). Returns 202 with jobId; poll get_job for the delivery receipt. to is one email address; cc allows at most 10 addresses. data feeds the merged email template schema; attachments override the template default attachment list (pass [] to send none; each PDF template must be enabled with a published version; rendered attachments total <= 18 MiB). Omit attachments to use template defaults. channelId and routingRuleId are mutually exclusive; omit both to use the template binding. Optional idempotencyKey replays the original 202 for 24h. Quota is reserved at submission and charged only on successful delivery.',
+        'Queue one high-priority email delivery (`email` scope, Pro+). Returns 202 with jobId; poll get_job for the delivery receipt. to is one email address; cc allows at most 10 addresses. data contains ONLY email-owned variables (subject, body, and attachment filenameRule). attachments is a slot-ordered array [{pdfTemplateId, data?}] matching the email template version slots exactly (no runtime slot override; rendered attachments total <= 18 MiB). Pass data: {} on a slot to skip validating, rendering, attaching, and billing that PDF slot. Omit attachments or pass [] only when the template defines 0 attachment slots. channelId and routingRuleId are mutually exclusive; omit both to use the template binding. Optional idempotencyKey replays the original 202 for 24h. Quota is reserved at submission (1 email + active non-skipped PDFs) and charged only on successful delivery.',
       inputSchema: z
         .object({
           emailTemplateId: emailTemplateIdSchema,
@@ -28,12 +28,14 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
           to: z.string().email().describe('Recipient email address (single address).'),
           cc: z.array(z.string().email()).max(10).optional().describe('Optional CC addresses, at most 10.'),
           replyTo: z.string().email().optional().describe('Optional Reply-To address.'),
-          data: jsonObjectSchema.optional().describe('Merged render data for the email template; defaults to {}.'),
+          data: jsonObjectSchema
+            .optional()
+            .describe('Email-only render data for subject, body, and attachment filenameRule; defaults to {}.'),
           attachments: z
-            .array(attachmentSlotSchema)
+            .array(deliverAttachmentDataSchema)
             .max(10)
             .optional()
-            .describe('Explicit attachment slots (0..10) overriding template defaults; pass [] to send no attachments.'),
+            .describe('Slot-ordered PDF attachment payloads [{pdfTemplateId, data?}] matching the template version slots (0..10). Omit or pass [] only when the template has 0 attachment slots. Pass data: {} for any slot to skip rendering and billing it.'),
           channelId: z
             .string()
             .min(1)
@@ -77,7 +79,7 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
     {
       title: 'Deliver email batch (asynchronous)',
       description:
-        'Queue a batch of email deliveries for one email template (`email` scope, Pro+). Returns 202 with jobId; poll get_job. recipients is 1..plan max_batch_size (Free disabled / Pro 100 / Business 200); each recipient has to, optional cc (max 10), replyTo, and data. attachments/channelId/routingRuleId behave as in deliver_email. Any schema validation failure rejects the whole batch with 0 quota. Optional idempotencyKey replays the original 202 for 24h.',
+        'Queue a batch of email deliveries for one email template (`email` scope, Pro+). Returns 202 with jobId; poll get_job. recipients is 1..plan max_batch_size (Free disabled / Pro 100 / Business 200); each recipient has to, optional cc (max 10), replyTo, email-only data (subject, body, filenameRule), and slot-ordered attachments [{pdfTemplateId, data?}] matching the template slots (pass data: {} on a slot to skip rendering and billing that PDF for that recipient). There is no top-level attachments field on batch deliveries. channelId/routingRuleId behave as in deliver_email. Any validation failure rejects the whole batch with 0 quota. Optional idempotencyKey replays the original 202 for 24h.',
       inputSchema: z
         .object({
           emailTemplateId: emailTemplateIdSchema,
@@ -88,11 +90,6 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
             .array(recipientSchema)
             .min(1)
             .describe('Non-empty recipient list; max size follows the workspace plan (check get_workspace entitlements.maxBatchSize).'),
-          attachments: z
-            .array(attachmentSlotSchema)
-            .max(10)
-            .optional()
-            .describe('Explicit attachment slots overriding template defaults; omit to use template defaults.'),
           channelId: z
             .string()
             .min(1)
@@ -117,7 +114,6 @@ export function registerDeliverTools(server: McpServer, ctx: ToolContext): void 
             emailTemplateId: args.emailTemplateId,
             versionId: args.versionId,
             recipients: args.recipients,
-            attachments: args.attachments,
             channelId: args.channelId,
             routingRuleId: args.routingRuleId,
           },

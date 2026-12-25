@@ -69,7 +69,7 @@ async function startMock() {
       deduplicated: false,
     }],
     'POST /api/v1/render/batch': () => [202, { jobId: 'job_batch_e2e', status: 'queued', statusUrl: '/api/v1/jobs/job_batch_e2e' }],
-    'POST /api/v1/deliver': () => [202, { jobId: 'job_deliver_e2e', status: 'queued', statusUrl: '/api/v1/jobs/job_deliver_e2e' }],
+    'POST /api/v1/deliver': () => [202, { jobId: 'job_deliver_e2e', status: 'queued', pollUrl: '/api/v1/jobs/job_deliver_e2e', estimatedAttachments: 1 }],
   };
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
@@ -325,10 +325,20 @@ async function main() {
   assert.equal(emailDetail.emailTemplateId, 'etpl_email_1', 'email template emailTemplateId');
   assert.equal(emailDetail.id, undefined, 'email template must not return id');
   assert.equal(emailDetail.templateId, undefined, 'email template must not return templateId');
-  const delivered = (await call('deliver_email', { emailTemplateId: 'etpl_email_1', to: 'ops@pdfpost.app', data })).structuredContent;
+  const deliverArgs = {
+    emailTemplateId: 'etpl_email_1',
+    to: 'ops@pdfpost.app',
+    data: { invoiceNo: 'INV-001' },
+    attachments: [{ pdfTemplateId: TPL, data }],
+  };
+  const delivered = (await call('deliver_email', deliverArgs)).structuredContent;
   assert.equal(delivered.jobId, 'job_deliver_e2e', 'deliver jobId');
-  assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && calls.some((c) => c.path === '/api/v1/deliver'), 'mock saw batch + deliver');
-  pass('MCP HTTP: get_email_template + render_pdf_batch + deliver_email -> emailTemplateId + 202 job responses');
+  assert.equal(delivered.estimatedAttachments, 1, 'deliver estimatedAttachments');
+  const deliverReq = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/deliver');
+  assert.ok(calls.some((c) => c.path === '/api/v1/render/batch') && deliverReq, 'mock saw batch + deliver');
+  assert.deepEqual(deliverReq.body.data, deliverArgs.data, 'deliver forwarded email data');
+  assert.deepEqual(deliverReq.body.attachments, deliverArgs.attachments, 'deliver forwarded per-slot attachments');
+  pass('MCP HTTP: get_email_template + render_pdf_batch + deliver_email -> emailTemplateId + separated attachments + 202 job responses');
   const localState = await listTree(tmp);
   assert.ok(!localState.some((p) => /\.pdf$/i.test(p)), `no local PDF may be written (found: ${localState.join(', ')})`);
   assert.ok(!localState.some((p) => p.includes('pdfpost-mcp-artifacts')), 'no local artifact directory may be created');

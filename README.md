@@ -112,7 +112,7 @@ Tools typically appear as `mcp__pdfpost__<tool>`. **Never commit a real API key 
 | 12 | `confirm_pdf_template_asset_upload` | `POST /templates/assets/confirm` | `templates:write` | Step 2: validates and deduplicates the upload and promotes it to `asset:<sha256>` (deletion is console-only) |
 | 13 | `get_pdf_template_logs` | `GET /templates/{id}/logs` | `logs:read` | Up to 100 most recent audit entries |
 | 14 | `list_email_templates` | `GET /email-templates` | `templates:read` + Pro+ | Defaults to `status=enabled`; Free plans return `plan_email_not_supported` |
-| 15 | `get_email_template` | `GET /email-templates/{id}` | `templates:read` + Pro+ | Routing summary, merged `inputSchema`, attachments, metrics |
+| 15 | `get_email_template` | `GET /email-templates/{id}` | `templates:read` + Pro+ | Routing summary, email `inputSchema`, per-slot PDF attachment schemas, metrics |
 | 16 | `create_email_template` | `POST /email-templates` | `templates:write` + Pro+ | Creates an unpublished email template plus its first draft |
 | 17 | `list_email_template_versions` | `GET /email-templates/{id}/versions` | `templates:read` + Pro+ | Up to 25 most recent versions |
 | 18 | `get_email_template_version` | `GET /email-templates/{id}/versions/{version_id}` | `templates:read` + Pro+ | Full version content (subject/body/variables/attachments…) |
@@ -204,7 +204,7 @@ Expected errors **do not throw JSON-RPC exceptions**. They return an MCP tool re
 }
 ```
 
-- Covered: 401/403/404/409/422/429 and domain error codes. `hint` gives actionable advice for `insufficient_scope`, `plan_email_not_supported`, `rate_limit_exceeded`, `preview_rate_limit_exceeded`, `draft_already_exists`, `template_version_not_draft`, `template_disabled`, `template_schema_invalid`, `schema_validation_failed`, `batch_limit_exceeded`, `quota_exceeded`, `attachment_pdf_not_published`, `recipient_limit_exceeded`, `variable_schema_conflict`, `temp_*`, and others. Unknown codes fall back to a generic HTTP hint.
+- Covered: 401/403/404/409/422/429 and domain error codes. `hint` gives actionable advice for `insufficient_scope`, `plan_email_not_supported`, `rate_limit_exceeded`, `preview_rate_limit_exceeded`, `draft_already_exists`, `template_version_not_draft`, `template_disabled`, `template_schema_invalid`, `schema_validation_failed`, `batch_limit_exceeded`, `quota_exceeded`, `attachment_pdf_not_published`, `recipient_limit_exceeded`, `temp_*`, and others. Unknown codes fall back to a generic HTTP hint.
 - Transport failures map to `upstream_timeout` / `upstream_network` / `upstream_aborted` / `upstream_invalid_response` and are marked `retryable`. When the HTTP client disconnects, `request.signal` aborts the in-flight upstream request. MCP `notifications/cancelled` aborts through each call's `extra.signal` (over stateless HTTP, a cancellation notification cannot be correlated with the same call across requests, so disconnects and client-side tool timeouts are the reliable signals).
 - Successful JSON responses return both readable text (with `requestId` / `rateLimit` prefixes) and `structuredContent`. The two `render_pdf` delivery modes are described in §4.
 - HTTP-layer errors (missing key, malformed key, rejected browser origin, internal failure) return JSON `{error,message}`, which MCP clients surface as connection or request failures.

@@ -105,9 +105,7 @@ function errorHint({ code, status, body }: ErrorHintContext): string | undefined
       return 'Fix the static validation errors reported in `errors` (Scene JSON v2 schema, controlled Shopify Liquid syntax, computed formulas, maxLength <= 1024, no dynamic object types, no inline `data:` URLs) and retry; no quota was consumed.';
     }
     case 'schema_validation_failed':
-      return 'Fix the data fields reported in `fields`/`errors`, then retry; schema validation failures consume no quota.';
-    case 'variable_schema_conflict':
-      return 'An email variable conflicts with an attachment variable of the same name. Rename it or map the attachment data with the attachment slot `dataPath`.';
+      return 'Fix the data fields reported in `fields`/`errors` (for email deliveries: email `data.*`, `attachments[slot].data.*`, or batch `recipients[i].data.*` / `recipients[i].attachments[slot].data.*`, matching slot order and using `data: {}` to skip a slot), then retry; schema validation failures consume no quota.';
     case 'batch_limit_exceeded':
       return 'Reduce the number of data objects/recipients to at most the plan maxBatchSize (check get_workspace entitlements.maxBatchSize) and retry.';
     case 'quota_exceeded':
