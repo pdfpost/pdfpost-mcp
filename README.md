@@ -1,6 +1,6 @@
 # PDFPost MCP Server (`@pdfpost/mcp`)
 
-[![M8ven Score](https://m8ven.ai/badge/mcp/pdfpost/pdfpost-mcp)](https://m8ven.ai/mcp/pdfpost/pdfpost-mcp?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/pdfpost/pdfpost-mcp?variant=verified)](https://m8ven.ai/mcp/pdfpost/pdfpost-mcp?s=readme)
 
 > **Hosted remote MCP service.** This server wraps the PDFPost Open API (`/api/v1/*`) as a standard **Model Context Protocol** server for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
 >
