@@ -15,7 +15,7 @@ Replace `https://mcp.pdfpost.app` and `ppk_...` below with your actual domain an
 
 - API key format: `ppk_` + 43 base64url characters, 47 characters total. Create keys in the PDFPost console under Settings → API Keys and select only the scopes you need.
 - The server automatically adds `X-PDFPost-Source: mcp` and `User-Agent: PDFPost-MCP/<version>` to every upstream request, so PDFPost analytics classify the traffic as an `agent` source; clients do not need to set these headers.
-- Tool names have no prefix (`get_workspace`, `render_pdf`, and so on — 28 tools total). In DSH, Claude Code, Codex, and similar clients they usually appear as `mcp__pdfpost__<tool>`.
+- Tool names have no prefix (`get_workspace`, `render_pdf`, and so on — 31 tools total). In DSH, Claude Code, Codex, and similar clients they usually appear as `mcp__pdfpost__<tool>`.
 - `render_pdf` defaults to `output: "stream"`: the PDF is returned as an MCP embedded resource (`application/pdf`, base64) with no URL. Clients such as DSH that do not consume embedded resources should pass `output: "artifact"` to get a short-lived upstream PDFPost R2 `downloadUrl` (plus a `resource_link`), or use `render_pdf_batch` to get an upstream R2 ZIP link. The MCP server stores no PDFs and hosts no download links.
 - Browser-origin requests are rejected by CORS by default (`403 forbidden_origin`). If you really need a browser client, configure `PDFPOST_MCP_CORS_ORIGINS` on the server. CLI/harness clients send no `Origin` and are unaffected.
 - The service does not offer OAuth; do not configure an `oauth` field. OAuth and the `Authorization` header cannot be used together.

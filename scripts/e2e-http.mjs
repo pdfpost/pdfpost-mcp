@@ -100,6 +100,37 @@ async function startMock() {
     }
     const route = routes[`${r.method} ${r.path}`];
     if (route) { const [status, payload] = route(r); return json(status, payload); }
+    const etplAttVer = /^\/api\/v1\/email-templates\/([^/]+)\/attachments\/([^/]+)\/versions\/([^/]+)$/.exec(r.path);
+    if (r.method === 'GET' && etplAttVer) {
+      return json(200, {
+        emailTemplateId: decodeURIComponent(etplAttVer[1]),
+        pdfTemplateId: decodeURIComponent(etplAttVer[2]),
+        id: decodeURIComponent(etplAttVer[3]),
+        status: 'published',
+        layout: { pages: [] },
+        variables: {},
+        inputSchema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+      });
+    }
+    const etplAtt = /^\/api\/v1\/email-templates\/([^/]+)\/attachments\/([^/]+)$/.exec(r.path);
+    if (r.method === 'GET' && etplAtt) {
+      return json(200, {
+        emailTemplateId: decodeURIComponent(etplAtt[1]),
+        pdfTemplateId: decodeURIComponent(etplAtt[2]),
+        status: 'enabled',
+        activeVersionId: VER,
+        slots: [{ slotIndex: 0, bindingMode: 'latest', resolvedPdfVersionId: VER, deliverable: true }],
+        versions: [{ id: VER, status: 'active', isCurrentActive: true, isBoundByEmailTemplate: true, boundSlotIndices: [0] }],
+      });
+    }
+    const etplAttList = /^\/api\/v1\/email-templates\/([^/]+)\/attachments$/.exec(r.path);
+    if (r.method === 'GET' && etplAttList) {
+      return json(200, {
+        emailTemplateId: decodeURIComponent(etplAttList[1]),
+        attachmentCount: 1,
+        items: [{ slotIndex: 0, pdfTemplateId: TPL, bindingMode: 'latest', resolvedPdfVersionId: VER, deliverable: true }],
+      });
+    }
     const etpl = /^\/api\/v1\/email-templates\/([^/]+)$/.exec(r.path);
     if (r.method === 'GET' && etpl) {
       const id = decodeURIComponent(etpl[1]);
@@ -169,7 +200,7 @@ async function waitForHealth(url, timeoutMs) {
   throw new Error(`Next server not ready in ${timeoutMs}ms: ${last?.message}\n${nextLogs}`);
 }
 function assertTools(tools, label) {
-  assert.equal(tools.length, 28, `${label}: expected 28 tools, got ${tools.length}`); assert.equal(new Set(tools.map((t) => t.name)).size, 28, `${label}: tool names must be unique`);
+  assert.equal(tools.length, 31, `${label}: expected 31 tools, got ${tools.length}`); assert.equal(new Set(tools.map((t) => t.name)).size, 31, `${label}: tool names must be unique`);
   for (const name of REQUIRED) assert.ok(tools.some((t) => t.name === name), `${label}: missing tool ${name}`);
 }
 function assertUpstream() {
@@ -224,7 +255,7 @@ async function main() {
   await httpClient.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${KEY}` } } }));
   const call = async (name, args = {}) => { const res = await httpClient.callTool({ name, arguments: args }); assert.notEqual(res.isError, true, `${name} returned isError`); return res; };
   assertTools((await httpClient.listTools()).tools, 'http');
-  pass('MCP HTTP: connect + listTools = 28 unique tools incl. required names');
+  pass('MCP HTTP: connect + listTools = 31 unique tools incl. required names');
   const data = { invoiceNo: 'INV-001', amount: 42 };
   const ws = (await call('get_workspace')).structuredContent;
   assert.equal(ws.workspace.id, WS, 'workspace.id must match mock');
@@ -325,6 +356,15 @@ async function main() {
   assert.equal(emailDetail.emailTemplateId, 'etpl_email_1', 'email template emailTemplateId');
   assert.equal(emailDetail.id, undefined, 'email template must not return id');
   assert.equal(emailDetail.templateId, undefined, 'email template must not return templateId');
+  const attList = (await call('list_email_template_attachments', { emailTemplateId: 'etpl_email_1', versionId: 'EV1' })).structuredContent;
+  assert.equal(attList.attachmentCount, 1, 'attachment list count');
+  assert.deepEqual(calls.find((c) => c.path === '/api/v1/email-templates/etpl_email_1/attachments').query, { versionId: 'EV1' }, 'attachments query forwarding');
+  const attDetail = (await call('get_email_template_attachment', { emailTemplateId: 'etpl_email_1', pdfTemplateId: TPL, versionId: 'EV1' })).structuredContent;
+  assert.equal(attDetail.pdfTemplateId, TPL, 'attachment detail pdfTemplateId');
+  assert.deepEqual(calls.find((c) => c.path === `/api/v1/email-templates/etpl_email_1/attachments/${TPL}`).query, { versionId: 'EV1' }, 'attachment detail query forwarding');
+  const attVer = (await call('get_email_template_attachment_version', { emailTemplateId: 'etpl_email_1', pdfTemplateId: TPL, pdfVersionId: VER, versionId: 'EV1' })).structuredContent;
+  assert.equal(attVer.id, VER, 'attachment version id');
+  assert.deepEqual(calls.find((c) => c.path === `/api/v1/email-templates/etpl_email_1/attachments/${TPL}/versions/${VER}`).query, { versionId: 'EV1' }, 'attachment version query forwarding');
   const deliverArgs = {
     emailTemplateId: 'etpl_email_1',
     to: 'ops@pdfpost.app',

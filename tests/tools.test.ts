@@ -35,6 +35,8 @@ const EXPECTED_TOOLS = [
   'deliver_email',
   'deliver_email_batch',
   'get_email_template',
+  'get_email_template_attachment',
+  'get_email_template_attachment_version',
   'get_email_template_logs',
   'get_email_template_version',
   'get_job',
@@ -43,6 +45,7 @@ const EXPECTED_TOOLS = [
   'get_pdf_template_logs',
   'get_pdf_template_version',
   'get_workspace',
+  'list_email_template_attachments',
   'list_email_template_versions',
   'list_email_templates',
   'list_pdf_template_versions',
@@ -85,14 +88,14 @@ async function connect(ctx: ToolContext) {
 }
 
 describe('McpServer registration', () => {
-  it('exposes exactly 28 unique tools with schemas, descriptions and server instructions', async () => {
+  it('exposes exactly 31 unique tools with schemas, descriptions and server instructions', async () => {
     const { fetchImpl } = mockFetch(jsonResponse({ ok: true }));
     const { client, close } = await connect(makeCtx(fetchImpl));
     try {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name).sort();
       expect(names).toEqual(EXPECTED_TOOLS);
-      expect(new Set(names).size).toBe(28);
+      expect(new Set(names).size).toBe(31);
       for (const tool of tools) {
         expect(tool.description, tool.name).toBeTruthy();
         expect(tool.description!.length, tool.name).toBeGreaterThan(20);
@@ -153,7 +156,7 @@ interface RouteCase {
 }
 
 describe('tool → Open API routing', () => {
-  it('maps all 27 JSON tools to the documented method, path, query and body', async () => {
+  it('maps all 30 JSON tools to the documented method, path, query and body', async () => {
     const cases: RouteCase[] = [
       {
         name: 'get_workspace',
@@ -424,6 +427,32 @@ describe('tool → Open API routing', () => {
         method: 'GET',
         pathname: '/api/v1/email-templates/E6fG1hI4jK9/logs',
         query: { status: 'succeeded', source: 'agent', limit: '10' },
+      },
+      {
+        name: 'list_email_template_attachments',
+        args: { emailTemplateId: 'E6fG1hI4jK9', versionId: 'EV9mN2pQ4rS' },
+        method: 'GET',
+        pathname: '/api/v1/email-templates/E6fG1hI4jK9/attachments',
+        query: { versionId: 'EV9mN2pQ4rS' },
+      },
+      {
+        name: 'get_email_template_attachment',
+        args: { emailTemplateId: 'E6fG1hI4jK9', pdfTemplateId: 'K7mN2pQ9xR4', versionId: 'EV9mN2pQ4rS' },
+        method: 'GET',
+        pathname: '/api/v1/email-templates/E6fG1hI4jK9/attachments/K7mN2pQ9xR4',
+        query: { versionId: 'EV9mN2pQ4rS' },
+      },
+      {
+        name: 'get_email_template_attachment_version',
+        args: {
+          emailTemplateId: 'E6fG1hI4jK9',
+          pdfTemplateId: 'K7mN2pQ9xR4',
+          pdfVersionId: 'V2xY5zA8bC3',
+          versionId: 'EV9mN2pQ4rS',
+        },
+        method: 'GET',
+        pathname: '/api/v1/email-templates/E6fG1hI4jK9/attachments/K7mN2pQ9xR4/versions/V2xY5zA8bC3',
+        query: { versionId: 'EV9mN2pQ4rS' },
       },
       {
         name: 'validate_render',
@@ -700,6 +729,28 @@ describe('tool → Open API routing', () => {
       for (const testCase of rejectedCases) {
         const res = await callTool(client, testCase);
         expect(res.isError, `${testCase.name} ${JSON.stringify(testCase.arguments)}`).toBe(true);
+      }
+      expect(calls).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('rejects invalid args on email template attachment inspection tools before calling upstream', async () => {
+    const { fetchImpl, calls } = mockFetch(jsonResponse({ ok: true }));
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    try {
+      const badCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [
+        { name: 'list_email_template_attachments', arguments: { emailTemplateId: 'E1', extra: true } },
+        { name: 'get_email_template_attachment', arguments: { emailTemplateId: 'E1' } },
+        {
+          name: 'get_email_template_attachment_version',
+          arguments: { emailTemplateId: 'E1', pdfTemplateId: 'P1' },
+        },
+      ];
+      for (const bad of badCalls) {
+        const res = await callTool(client, bad);
+        expect(res.isError, bad.name).toBe(true);
       }
       expect(calls).toHaveLength(0);
     } finally {

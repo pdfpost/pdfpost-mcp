@@ -7,7 +7,7 @@ import { registerPdfTemplateTools } from './pdf';
 import { registerRenderTools } from './render';
 import { registerWorkspaceTools } from './workspace';
 
-/** Registers all 26 Open API-backed tools on the MCP server. */
+/** Registers all 31 Open API-backed tools on the MCP server. */
 export function registerTools(server: McpServer, ctx: ToolContext): void {
   registerWorkspaceTools(server, ctx);
   registerPdfTemplateTools(server, ctx);

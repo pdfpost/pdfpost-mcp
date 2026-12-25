@@ -1,6 +1,6 @@
 # pdfpost-mcp — PDFPost Hosted MCP Server Guide
 
-> **What this is:** PDFPost's hosted **Model Context Protocol** server, exposing the PDFPost Open API (`/api/v1/*`) as 28 standard tools for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
+> **What this is:** PDFPost's hosted **Model Context Protocol** server, exposing the PDFPost Open API (`/api/v1/*`) as 31 standard tools for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
 > **Product scope:** a hosted Streamable HTTP service only. Authentication is PDFPost API key only. There is **no OAuth, no stdio server, and no local npm client package**.
 > **Stack:** Next.js 16.4.6 (App Router / Node runtime) + official `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 4.6.
 > **Default address:** `http://127.0.0.1:3001`, MCP endpoint `POST /api/mcp` (alias `/mcp`). Production example: `https://mcp.pdfpost.app/api/mcp`.
@@ -30,7 +30,7 @@
 | `src/lib/mcp/result.ts` | Success/API error/transport error/local error → MCP `CallToolResult`, with `isError`, `structuredContent`, `hint` |
 | `src/lib/mcp/http-utils.ts` | Default-deny CORS, response headers, JSON errors |
 | `src/lib/mcp/server.ts`, `instructions.ts` | MCP server metadata and instructions (≤32 KiB) |
-| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 28 tool registrations: strict Zod input schemas + upstream calls |
+| `src/lib/mcp/tools/{workspace,pdf,email,render,deliver,jobs}.ts` | 31 tool registrations: strict Zod input schemas + upstream calls |
 | `src/lib/mcp/tools/render-result.ts` | `render_pdf` result builder: `stream` → embedded PDF resource; `artifact` → upstream R2 JSON + `resource_link` (validates `downloadUrl`) |
 | `tests/` | Vitest: config, api-key, api-client, http-utils, tools (InMemory MCP protocol) |
 | `scripts/e2e-http.mjs` | HTTP end-to-end test: real Next standalone server + mock upstream + SDK client |
@@ -40,7 +40,7 @@
 
 ## 3. Key rules (read before changing anything)
 
-1. **The 28 tools map strictly to Open API endpoints.** When adding or removing an endpoint, update the tools, the README tool table, `docs/clients.md`, `EXPECTED_TOOLS` and the route table in tests, and this guide together. Current tool names and scope mapping are in README §3.
+1. **The 31 tools map strictly to Open API endpoints.** When adding or removing an endpoint, update the tools, the README tool table, `docs/clients.md`, `EXPECTED_TOOLS` and the route table in tests, and this guide together. Current tool names and scope mapping are in README §3.
 2. **Draft write boundary.** Do not add publish/enable/disable/delete/duplicate/routing-metadata tools. `create_*_template` creates an unpublished template plus its first draft; `update_*_draft` accepts drafts only. Rendering, validation, and delivery require an enabled template with a published version.
 3. **API key security.** Never log, echo, put in a URL, error message, or `structuredContent`; never log `Authorization`; never add code that stores keys on disk, in a database, or in global caches. Upstream requests use `redirect: 'error'`. **API key is the only auth method; no OAuth, cookies, or sessions.**
 4. **No automatic retries of non-idempotent requests.** Rendering, delivery, and template creation may consume quota; agents retry by reusing `Idempotency-Key`. `api-client.ts` issues a single `fetch`; the timeout covers body reads, and client disconnect or cancellation aborts upstream requests.
@@ -91,9 +91,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3001/api/mcp \
 
 ## 5. Testing and acceptance points
 
-- `tests/tools.test.ts`: 28 tool registrations and annotations; JSON tool route/query/body/idempotency-header mapping; strict schemas and the 240-character `filenameRule`; persistent R2 template asset upload validation and hints; error mapping; request signal cancellation; session recovery; `render_pdf` stream mode (`output: "stream"`, embedded PDF, no URL/storage, filename sanitization) and artifact mode (`output: "artifact"`, upstream JSON passed through unchanged, `resource_link`, invalid `downloadUrl` → `isError`, no embedded PDF/local storage, rejects `includePdfBase64`/`savePath`).
+- `tests/tools.test.ts`: 31 tool registrations and annotations; JSON tool route/query/body/idempotency-header mapping; strict schemas and the 240-character `filenameRule`; persistent R2 template asset upload validation and hints; error mapping; request signal cancellation; session recovery; `render_pdf` stream mode (`output: "stream"`, embedded PDF, no URL/storage, filename sanitization) and artifact mode (`output: "artifact"`, upstream JSON passed through unchanged, `resource_link`, invalid `downloadUrl` → `isError`, no embedded PDF/local storage, rejects `includePdfBase64`/`savePath`).
 - `tests/api-client.test.ts`: auth/source/UA headers, JSON/PDF responses, error metadata, 429, timeout (including stuck response body)/cancellation/network failure, `redirect: 'error'`, no retries.
-- `scripts/e2e-http.mjs` must cover the real Next standalone server, the `/mcp` alias, 401/403/405, allowed CORS origins, `X-PDFPost-API-Key` fallback, `/api/artifacts/*` 404, the 28-tool list, persistent R2 template asset upload tools, successful and error calls, default stream embedded PDF (upstream body includes `output: "stream"`), artifact mode passing through the mock R2 `downloadUrl` plus `resource_link` (upstream body includes `output: "artifact"`, no MCP-hosted URL, no local PDF write), client disconnect cancelling the upstream, and service health. The mock upstream must verify `X-PDFPost-Source: mcp`.
+- `scripts/e2e-http.mjs` must cover the real Next standalone server, the `/mcp` alias, 401/403/405, allowed CORS origins, `X-PDFPost-API-Key` fallback, `/api/artifacts/*` 404, the 31-tool list, persistent R2 template asset upload tools, successful and error calls, default stream embedded PDF (upstream body includes `output: "stream"`), artifact mode passing through the mock R2 `downloadUrl` plus `resource_link` (upstream body includes `output: "artifact"`, no MCP-hosted URL, no local PDF write), client disconnect cancelling the upstream, and service health. The mock upstream must verify `X-PDFPost-Source: mcp`.
 - When the upstream contract changes, update the tools and tests against the public Open API reference, then run `npm run typecheck && npm test && npm run build && npm run test:e2e`.
 
 ---

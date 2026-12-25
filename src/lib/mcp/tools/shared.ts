@@ -37,6 +37,12 @@ export const pdfVersionIdSchema = z
   .max(128)
   .describe('PDF template version id (for example V2xY5zA8bC3).');
 
+export const pdfTemplateIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .describe('Attached PDF template id (for example K7mN2pQ9xR4).');
+
 export const emailTemplateIdSchema = z
   .string()
   .min(1)

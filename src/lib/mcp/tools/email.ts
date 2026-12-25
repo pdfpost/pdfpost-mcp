@@ -11,6 +11,8 @@ import {
   limitSchema,
   logSourceSchema,
   logStatusSchema,
+  pdfTemplateIdSchema,
+  pdfVersionIdSchema,
   readAnnotations,
   templateStatusSchema,
   writeAnnotations,
@@ -300,6 +302,90 @@ export function registerEmailTemplateTools(server: McpServer, ctx: ToolContext):
           query: { status: args.status, source: args.source, limit: args.limit },
           signal: extra.signal,
         });
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'list_email_template_attachments',
+    {
+      title: 'List email template PDF attachments',
+      description:
+        'List all PDF attachment slots referenced by an email template version with binding mode (latest/pinned), resolved vs active PDF version metadata, deliverability, and per-slot closed inputSchema (`email`, `templates:read`, or `templates:write`; Pro+). Keys with only `email` scope may inspect active/published email versions only; draft email versions require `templates:read` or `templates:write`. Unpublished PDF draft versions are never exposed.',
+      inputSchema: z
+        .object({
+          emailTemplateId: emailTemplateIdSchema,
+          versionId: emailVersionIdSchema
+            .optional()
+            .describe('Optional email template version id (must belong to this template); defaults to active, then draft.'),
+        })
+        .strict(),
+      annotations: readAnnotations,
+    },
+    async (args, extra) =>
+      runTool('list_email_template_attachments', async () => {
+        const res = await ctx.api.requestJson(
+          'GET',
+          `/email-templates/${enc(args.emailTemplateId)}/attachments`,
+          { query: { versionId: args.versionId }, signal: extra.signal },
+        );
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'get_email_template_attachment',
+    {
+      title: 'Get attached PDF template details',
+      description:
+        'Get metadata, binding slots, resolved schema, and up to 25 published/active versions for a PDF template attached to an email template version (`email`, `templates:read`, or `templates:write`; Pro+). Returns 404 if pdfTemplateId is not attached to the resolved email version. Keys with only `email` scope cannot inspect draft email versions. PDF draft versions are never exposed.',
+      inputSchema: z
+        .object({
+          emailTemplateId: emailTemplateIdSchema,
+          pdfTemplateId: pdfTemplateIdSchema,
+          versionId: emailVersionIdSchema
+            .optional()
+            .describe('Optional email template version id (must belong to this template); defaults to active, then draft.'),
+        })
+        .strict(),
+      annotations: readAnnotations,
+    },
+    async (args, extra) =>
+      runTool('get_email_template_attachment', async () => {
+        const res = await ctx.api.requestJson(
+          'GET',
+          `/email-templates/${enc(args.emailTemplateId)}/attachments/${enc(args.pdfTemplateId)}`,
+          { query: { versionId: args.versionId }, signal: extra.signal },
+        );
+        return jsonResult(res.data, res.meta);
+      }),
+  );
+
+  server.registerTool(
+    'get_email_template_attachment_version',
+    {
+      title: 'Get attached PDF template version JSON',
+      description:
+        'Get full metadata, layout JSON, variables, flatVariables, computed rules, closed inputSchema, variableTypes, sampleData, and referencedAssets for a published/active version of a PDF template attached to an email template version (`email`, `templates:read`, or `templates:write`; Pro+). Returns 404 for PDF draft versions or unattached PDF templates. Keys with only `email` scope cannot inspect draft email versions.',
+      inputSchema: z
+        .object({
+          emailTemplateId: emailTemplateIdSchema,
+          pdfTemplateId: pdfTemplateIdSchema,
+          pdfVersionId: pdfVersionIdSchema.describe('Published or active PDF template version id to inspect.'),
+          versionId: emailVersionIdSchema
+            .optional()
+            .describe('Optional email template version id (must belong to this template); defaults to active, then draft.'),
+        })
+        .strict(),
+      annotations: readAnnotations,
+    },
+    async (args, extra) =>
+      runTool('get_email_template_attachment_version', async () => {
+        const res = await ctx.api.requestJson(
+          'GET',
+          `/email-templates/${enc(args.emailTemplateId)}/attachments/${enc(args.pdfTemplateId)}/versions/${enc(args.pdfVersionId)}`,
+          { query: { versionId: args.versionId }, signal: extra.signal },
+        );
         return jsonResult(res.data, res.meta);
       }),
   );

@@ -18,7 +18,7 @@
 
 ## 1. Scope and boundaries
 
-- **28 MCP tools map 1:1 to 28 Open API endpoints** — workspace introspection, overview, PDF/email template reads and draft authoring, persistent R2 template asset uploads, versions, SVG previews, logs, validation, sync and batch rendering, single and batch delivery, and async job polling.
+- **31 MCP tools map 1:1 to 31 Open API endpoints** — workspace introspection, overview, PDF/email template reads and draft authoring, relationship-scoped email attachment inspection, persistent R2 template asset uploads, versions, SVG previews, logs, validation, sync and batch rendering, single and batch delivery, and async job polling.
 - **Hosted by us.** We handle deployment, scaling, and monitoring. Harnesses connect remotely to `https://mcp.pdfpost.app/api/mcp`; nothing needs to be installed locally.
 - **Thin, decoupled adapter.** The server only talks to the public API at `PDFPOST_API_BASE_URL` using the caller's API key (`ppk_*`). It has no database access, no internal storage access, and no coupling to upstream service code.
 - **API key authentication only.** Every MCP request must carry `Authorization: Bearer ppk_...` (or the fallback `X-PDFPost-API-Key`). The server validates the key format and forwards it in memory. It does not persist or log keys. There is **no OAuth flow, no cookie session, and no login page**.
@@ -94,7 +94,7 @@ Tools typically appear as `mcp__pdfpost__<tool>`. **Never commit a real API key 
 
 ---
 
-## 3. Tool reference (28 tools)
+## 3. Tool reference (31 tools)
 
 | # | Tool | Open API | Required scope / plan | Notes |
 | :---: | :--- | :--- | :--- | :--- |
@@ -119,13 +119,16 @@ Tools typically appear as `mcp__pdfpost__<tool>`. **Never commit a real API key 
 | 19 | `create_email_template_version` | `POST /email-templates/{id}/versions` | `templates:write` + Pro+ | Direct write or clone; one draft per template |
 | 20 | `update_email_template_draft` | `PUT /email-templates/{id}/versions/{version_id}` | `templates:write` + Pro+ | Draft versions only; full-replacement semantics below |
 | 21 | `get_email_template_logs` | `GET /email-templates/{id}/logs` | `logs:read` + Pro+ | Up to 100 most recent entries; recipients are always masked |
-| 22 | `validate_render` | `POST /validate` | `render` or `templates:read` | Zero-cost dry run (single object or array); no audit entry written |
-| 23 | `create_render_batch_token` | `POST /render/batch-token` | `render` | Temporary image upload slots (static `image/webp` / `image/svg+xml`, each ≤5 MiB, up to 200 images) |
-| 24 | `render_pdf` | `POST /render` | `render` | Synchronous single PDF, costs 1 quota. Default `output=stream` returns an embedded PDF; `output=artifact` passes through the upstream R2 `downloadUrl` plus a `resource_link` |
-| 25 | `render_pdf_batch` | `POST /render/batch` | `render` | Async batch render of a JSON array; returns `202` + `jobId` and produces a ZIP |
-| 26 | `deliver_email` | `POST /deliver` | `email` + Pro+ | Async single-email delivery; returns `202` + `jobId` |
-| 27 | `deliver_email_batch` | `POST /deliver/batch` | `email` + Pro+ | Async batch delivery; returns `202` + `jobId` |
-| 28 | `get_job` | `GET /jobs/{job_id}` | `render` / `email` depending on job type | Render or delivery job status, progress, errors, billing, and download links |
+| 22 | `list_email_template_attachments` | `GET /email-templates/{id}/attachments` | `email` / `templates:read` / `templates:write` + Pro+ | Relationship-scoped PDF attachment slot list, binding mode, deliverability, and per-slot schemas (email drafts require `templates:read` or `templates:write`; no PDF drafts) |
+| 23 | `get_email_template_attachment` | `GET /email-templates/{id}/attachments/{pdf_template_id}` | `email` / `templates:read` / `templates:write` + Pro+ | Attached PDF template detail, binding slots, schema, and up to 25 published/active versions (404 if unattached; no PDF drafts) |
+| 24 | `get_email_template_attachment_version` | `GET /email-templates/{id}/attachments/{pdf_template_id}/versions/{pdf_version_id}` | `email` / `templates:read` / `templates:write` + Pro+ | Full metadata and JSON payload for a published/active version of an attached PDF template (404 for PDF drafts or unattached PDFs) |
+| 25 | `validate_render` | `POST /validate` | `render` or `templates:read` | Zero-cost dry run (single object or array); no audit entry written |
+| 26 | `create_render_batch_token` | `POST /render/batch-token` | `render` | Temporary image upload slots (static `image/webp` / `image/svg+xml`, each ≤5 MiB, up to 200 images) |
+| 27 | `render_pdf` | `POST /render` | `render` | Synchronous single PDF, costs 1 quota. Default `output=stream` returns an embedded PDF; `output=artifact` passes through the upstream R2 `downloadUrl` plus a `resource_link` |
+| 28 | `render_pdf_batch` | `POST /render/batch` | `render` | Async batch render of a JSON array; returns `202` + `jobId` and produces a ZIP |
+| 29 | `deliver_email` | `POST /deliver` | `email` + Pro+ | Async single-email delivery; returns `202` + `jobId` |
+| 30 | `deliver_email_batch` | `POST /deliver/batch` | `email` + Pro+ | Async batch delivery; returns `202` + `jobId` |
+| 31 | `get_job` | `GET /jobs/{job_id}` | `render` / `email` depending on job type | Render or delivery job status, progress, errors, billing, and download links |
 
 **Full-replacement semantics:**
 
@@ -297,7 +300,7 @@ pdfpost-mcp/
 │   │       ├── instructions.ts          # MCP server instructions
 │   │       ├── result.ts                # JSON/error/hint formatting
 │   │       ├── server.ts                # createPdfpostMcpServer
-│   │       └── tools/                   # 28 tools (workspace/pdf/email/render/deliver/jobs)
+│   │       └── tools/                   # 31 tools (workspace/pdf/email/render/deliver/jobs)
 ├── tests/                               # Vitest unit/protocol tests
 ├── scripts/e2e-http.mjs                 # E2E: real Next server + mock upstream + SDK client
 ├── docs/clients.md                      # Harness client configuration (remote HTTP only)
@@ -313,7 +316,7 @@ pdfpost-mcp/
 
 ```bash
 npm run typecheck     # tsc --noEmit
-npm test              # Vitest (80 tests): config, API key, API client, CORS, 28 tool routes, render delivery (stream/artifact), cancellation
+npm test              # Vitest: config, API key, API client, CORS, 31 tool routes, render delivery (stream/artifact), cancellation
 npm run build         # next build (standalone)
 npm run test:e2e      # rebuild and run scripts/e2e-http.mjs
 ```
@@ -322,7 +325,7 @@ npm run test:e2e      # rebuild and run scripts/e2e-http.mjs
 
 1. a local mock PDFPost upstream (implementing workspace/overview/templates/validate/render/batch/deliver and checking the received `Authorization`, `X-PDFPost-Source: mcp`, and `User-Agent`; `/render` returns PDF bytes or mock R2 JSON depending on the request `output`);
 2. the real Next standalone server (temporary port, temporary TMPDIR, explicit CORS; no artifact directory or public URL configuration);
-3. the official MCP SDK client over Streamable HTTP, verifying the 28 tools, successful calls, error passthrough, the default `stream` render (embedded PDF, upstream body includes `output: "stream"`), `artifact` mode passing through the mock R2 `downloadUrl` plus `resource_link` (upstream body includes `output: "artifact"`, no MCP-hosted URL, no PDF written to disk), `/api/artifacts/*` returning 404, client disconnect cancelling the upstream, CORS allowed origins, the fallback key, and the health endpoint.
+3. the official MCP SDK client over Streamable HTTP, verifying the 31 tools, successful calls, error passthrough, the default `stream` render (embedded PDF, upstream body includes `output: "stream"`), `artifact` mode passing through the mock R2 `downloadUrl` plus `resource_link` (upstream body includes `output: "artifact"`, no MCP-hosted URL, no PDF written to disk), `/api/artifacts/*` returning 404, client disconnect cancelling the upstream, CORS allowed origins, the fallback key, and the health endpoint.
 
 Testing notes:
 
