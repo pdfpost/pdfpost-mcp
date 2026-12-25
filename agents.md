@@ -2,7 +2,7 @@
 
 > **What this is:** PDFPost's hosted **Model Context Protocol** server, exposing the PDFPost Open API (`/api/v1/*`) as 28 standard tools for remote harness clients such as DeepSeek Harness, Claude Code, Codex CLI, Cursor, VS Code, Cline, and Windsurf/Devin.
 > **Product scope:** a hosted Streamable HTTP service only. Authentication is PDFPost API key only. There is **no OAuth, no stdio server, and no local npm client package**.
-> **Stack:** Next.js 16.4.6 (App Router / Node runtime) + official `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 3.25.
+> **Stack:** Next.js 16.4.6 (App Router / Node runtime) + official `@modelcontextprotocol/sdk` 1.32.3 + TypeScript 5.9 + Zod 4.6.
 > **Default address:** `http://127.0.0.1:3001`, MCP endpoint `POST /api/mcp` (alias `/mcp`). Production example: `https://mcp.pdfpost.app/api/mcp`.
 
 ---
