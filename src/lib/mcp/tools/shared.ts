@@ -155,9 +155,9 @@ export const recipientSchema = z
     to: z.string().email().describe('Recipient email address (single address).'),
     cc: z
       .array(z.string().email())
-      .max(10)
+      .max(50)
       .optional()
-      .describe('Optional CC addresses, at most 10.'),
+      .describe('Optional CC addresses, at most 50. Each unique CC counts as 1 email quota credit.'),
     replyTo: z.string().email().optional().describe('Optional Reply-To address.'),
     data: jsonObjectSchema
       .optional()

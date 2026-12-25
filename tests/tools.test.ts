@@ -707,6 +707,50 @@ describe('tool → Open API routing', () => {
     }
   });
 
+  it('allows up to 50 CC addresses and rejects 51 on deliver_email and deliver_email_batch', async () => {
+    const { fetchImpl, calls } = mockFetch(
+      jsonResponse({ jobId: 'J1', requestId: 'req-1', status: 'queued', pollUrl: '/api/v1/jobs/J1' }, { status: 202 }),
+    );
+    const { client, close } = await connect(makeCtx(fetchImpl));
+    const cc50 = Array.from({ length: 50 }, (_, i) => `cc${i}@example.com`);
+    const cc51 = [...cc50, 'cc50@example.com'];
+    try {
+      const okSingle = await callTool(client, {
+        name: 'deliver_email',
+        arguments: { emailTemplateId: 'E1', to: 'ops@pdfpost.app', cc: cc50 },
+      });
+      expect(okSingle.isError).not.toBe(true);
+
+      const okBatch = await callTool(client, {
+        name: 'deliver_email_batch',
+        arguments: {
+          emailTemplateId: 'E1',
+          recipients: [{ to: 'ops@pdfpost.app', cc: cc50 }],
+        },
+      });
+      expect(okBatch.isError).not.toBe(true);
+      expect(calls).toHaveLength(2);
+
+      const badSingle = await callTool(client, {
+        name: 'deliver_email',
+        arguments: { emailTemplateId: 'E1', to: 'ops@pdfpost.app', cc: cc51 },
+      });
+      expect(badSingle.isError).toBe(true);
+
+      const badBatch = await callTool(client, {
+        name: 'deliver_email_batch',
+        arguments: {
+          emailTemplateId: 'E1',
+          recipients: [{ to: 'ops@pdfpost.app', cc: cc51 }],
+        },
+      });
+      expect(badBatch.isError).toBe(true);
+      expect(calls).toHaveLength(2);
+    } finally {
+      await close();
+    }
+  });
+
   it('enforces the upstream 240-character filenameRule limit before calling the API', async () => {
     const { fetchImpl, calls } = mockFetch(jsonResponse({ jobId: 'J1' }, { status: 202 }));
     const { client, close } = await connect(makeCtx(fetchImpl));
